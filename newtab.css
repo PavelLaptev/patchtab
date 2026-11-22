@@ -1,0 +1,351 @@
+:root {
+  --bg: #ffffff;
+  --panel: #d9d9d9;
+  --text: #111111;
+  --muted: #6b6b6b;
+  --bar-bg: rgba(255, 255, 255, 0.92);
+  --bar-border: rgba(0, 0, 0, 0.08);
+  --accent: #111111;
+  --accent-text: #ffffff;
+  --dialog-bg: #ffffff;
+  --field: #f2f2f2;
+  --handle: rgba(0, 0, 0, 0.18);
+  --radius: 20px;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f0f;
+    --panel: #262626;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --bar-bg: rgba(30, 30, 30, 0.92);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --accent: #f2f2f2;
+    --accent-text: #111111;
+    --dialog-bg: #1c1c1c;
+    --field: #2a2a2a;
+    --handle: rgba(255, 255, 255, 0.25);
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 8px;
+  overflow: hidden;
+}
+
+/* Panels and dividers are absolutely positioned from the split tree in JS,
+   so splitting or resizing never moves an iframe in the DOM (which would reload it). */
+#split {
+  position: relative;
+  height: 100%;
+}
+
+/* ---------- Panels ---------- */
+
+.pane {
+  position: absolute;
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+  isolation: isolate; /* keeps the rounded clip on the iframe */
+  container-type: size;
+}
+
+.pane iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.pane.is-empty iframe { display: none; }
+
+.empty {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pane.is-empty .empty { display: flex; }
+
+.empty .num {
+  font-size: clamp(32px, 4.4vw, 72px);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.empty .hint {
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.empty:hover .hint,
+.empty:focus-visible .hint {
+  opacity: 1;
+  transform: none;
+}
+
+.empty:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -6px;
+  border-radius: var(--radius);
+}
+
+/* ---------- Hover toolbar ---------- */
+
+.bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bar-bg);
+  border: 1px solid var(--bar-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+/* The page can't always see the pointer over a cross-origin iframe,
+   so a thin strip along the top edge reliably reveals the controls. */
+.reveal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  z-index: 1;
+}
+
+.pane:hover .bar,
+.reveal:hover + .bar,
+.bar:hover,
+.bar:focus-within {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* Empty panels show the controls all the time, a bit quieter. */
+.pane.is-empty .bar {
+  opacity: 0.55;
+  transform: none;
+  pointer-events: auto;
+}
+.pane.is-empty .bar:hover,
+.pane.is-empty .bar:focus-within { opacity: 1; }
+
+.pane.is-empty .needs-url { display: none; }
+
+.bar button.host {
+  display: block;
+  width: auto;
+  max-width: 180px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px/26px system-ui, -apple-system, sans-serif;
+  color: var(--muted);
+}
+.bar button.host:hover { color: var(--text); }
+.pane.is-empty .bar button.host { display: none; }
+
+.bar .sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--bar-border);
+}
+
+.bar button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.bar button[hidden] { display: none; }
+.bar button:hover { background: var(--field); }
+.bar button[data-action="close"]:hover { color: #d33; }
+.bar svg { width: 14px; height: 14px; }
+
+/* Tooltips */
+.bar [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--dialog-bg);
+  color: var(--text);
+  border: 1px solid var(--bar-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font: 12px/1.2 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(-2px);
+  pointer-events: none;
+  transition: opacity 0.12s 0.25s, transform 0.12s 0.25s;
+}
+
+.bar [data-tip]:hover::after,
+.bar [data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: none;
+}
+
+/* Maximized panel fills the whole hub; the rest stay loaded but hidden. */
+#split.has-max .pane:not(.is-max),
+#split.has-max .divider { visibility: hidden; }
+
+.pane.is-max {
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  z-index: 2;
+}
+
+@container (max-width: 320px) {
+  .bar button.host,
+  .bar .sep { display: none; }
+}
+
+/* ---------- Dividers ---------- */
+
+.divider {
+  position: absolute;
+  outline: none;
+  touch-action: none;
+}
+
+.divider::after {
+  content: "";
+  position: absolute;
+  border-radius: 999px;
+  background: var(--handle);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.divider.row { cursor: col-resize; }
+.divider.row::after { left: 3px; right: 3px; top: 50%; height: 40px; margin-top: -20px; }
+
+.divider.col { cursor: row-resize; }
+.divider.col::after { top: 3px; bottom: 3px; left: 50%; width: 40px; margin-left: -20px; }
+
+.divider:hover::after,
+.divider:focus-visible::after,
+.divider.active::after { opacity: 1; }
+
+body.dragging iframe { pointer-events: none; }
+body.dragging-row { cursor: col-resize; user-select: none; }
+body.dragging-col { cursor: row-resize; user-select: none; }
+
+/* ---------- Dialog ---------- */
+
+dialog {
+  width: min(400px, calc(100vw - 32px));
+  border: 0;
+  border-radius: 16px;
+  padding: 20px;
+  background: var(--dialog-bg);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(2px);
+}
+
+dialog h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#url-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+#url-input:focus { border-color: var(--accent); }
+#url-input[aria-invalid="true"] { border-color: #d33; }
+
+.error {
+  margin: 6px 0 0;
+  color: #d33;
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.actions .spacer { flex: 1; }
+
+.actions button {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.actions .primary { background: var(--accent); color: var(--accent-text); }
+.actions .ghost { background: transparent; color: var(--muted); padding: 0 6px; }
+.actions .ghost:hover { color: var(--text); }
