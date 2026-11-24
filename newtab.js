@@ -136,6 +136,7 @@ function createPane(leaf) {
   pane.dataset.id = leaf.id;
   split.append(pane);
   paneEls.set(leaf.id, pane);
+  barContentObserver.observe(pane.querySelector(".bar-more-inner"));
   return pane;
 }
 
@@ -164,7 +165,8 @@ function render() {
     maxBtn.hidden = all.length < 2;
     maxBtn.dataset.tip = isMax ? "Restore" : "Maximize";
     maxBtn.setAttribute("aria-label", maxBtn.dataset.tip);
-    maxBtn.querySelector("use").setAttribute("href", isMax ? "#i-restore" : "#i-max");
+    maxBtn.classList.toggle("active", isMax);
+    pane.querySelector(".grip").hidden = all.length < 2 || !!maxId;
 
     pane.setAttribute("aria-label", label);
     frame.title = label;
@@ -192,13 +194,24 @@ function place(el, x, y, w, h) {
   el.style.height = `${Math.max(0, h)}px`;
 }
 
+const slots = new Map(); // leaf id -> its final {x, y, w, h}, used for drag hit-testing
+
 function layout() {
   const { width, height } = split.getBoundingClientRect();
   const seen = new Set();
+  slots.clear();
 
   (function walk(node, x, y, w, h) {
     if (node.type === "leaf") {
-      place(paneEls.get(node.id), x, y, w, h);
+      slots.set(node.id, { x, y, w, h });
+      const el = paneEls.get(node.id);
+      if (drag?.active && node.id === drag.id) {
+        // The dragged tile follows the cursor; only its size tracks its slot.
+        el.style.width = `${Math.max(0, w)}px`;
+        el.style.height = `${Math.max(0, h)}px`;
+      } else {
+        place(el, x, y, w, h);
+      }
       return;
     }
     seen.add(node.id);
@@ -313,6 +326,11 @@ function createDivider(node) {
 split.addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
   if (!button) return;
+  if (button.dataset.action === "toggle-bar") {
+    const bar = button.closest(".bar");
+    setBarOpen(bar, !bar.classList.contains("open"));
+    return;
+  }
   const id = button.closest(".pane").dataset.id;
   const leaf = find(id)?.node;
   if (!leaf) return;
@@ -324,7 +342,8 @@ split.addEventListener("click", (event) => {
     case "reload": {
       const frame = paneEls.get(id).querySelector("iframe");
       frame.src = "about:blank";
-      requestAnimationFrame(() => (frame.src = leaf.url));
+      // Re-register first, in case the extension restarted since the page loaded.
+      allowFraming().then(() => (frame.src = leaf.url));
       break;
     }
     case "open":
@@ -346,6 +365,158 @@ split.addEventListener("click", (event) => {
       closePane(id);
       break;
   }
+});
+
+// ---------- Toolbar fold / unfold ----------
+// Folded: grip + menu button. The menu button unfolds the rest; it folds back
+// from the chevron, Esc, or shortly after the pointer leaves the toolbar.
+
+const FOLD_DELAY = 1400;
+
+function setBarOpen(bar, open) {
+  clearTimeout(bar.foldTimer);
+  bar.classList.toggle("open", open);
+  if (!open) {
+    bar.classList.remove("settled");
+    hideSoon(bar.closest(".pane"));
+  }
+  sizeBar(bar);
+  const toggle = bar.querySelector(".toggle");
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-label", open ? "Hide controls" : "Show controls");
+  toggle.dataset.tip = open ? "Fold" : "Controls";
+}
+
+// The unfold animates the wrapper's width, so it needs a number to animate to.
+function sizeBar(bar) {
+  const more = bar.querySelector(".bar-more");
+  const open = bar.classList.contains("open");
+  more.style.width = open ? `${more.firstElementChild.offsetWidth}px` : "0px";
+}
+
+// Keep an open toolbar fitted when its contents change (site name, narrow panel).
+const barContentObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) sizeBar(target.closest(".bar"));
+});
+
+// ---------- Handle ----------
+// The toolbar doesn't show on any hover, so it never sits on a site's own buttons
+// by surprise. Over a panel only a small handle shows on its top edge; resting the
+// pointer on the handle unfolds it, in place, into the short toolbar (grip + menu
+// button), and it folds back into the handle shortly after the pointer leaves.
+// (CSS: .revealed.) A short dwell keeps it from opening when the pointer only
+// passes over the handle.
+
+const REVEAL_DELAY = 90;
+const HIDE_DELAY = 280;
+
+function revealBar(pane) {
+  if (!pane || drag) return;
+  clearTimeout(pane.hideTimer);
+  clearTimeout(pane.revealTimer);
+  pane.classList.add("revealed");
+}
+
+function revealSoon(pane) {
+  if (!pane) return;
+  clearTimeout(pane.hideTimer);
+  if (pane.classList.contains("revealed")) return;
+  clearTimeout(pane.revealTimer);
+  pane.revealTimer = setTimeout(() => revealBar(pane), REVEAL_DELAY);
+}
+
+// Fold back unless the pointer or keyboard is still on it, or it's unfolded
+// to the full menu (that folds on its own shortly after the pointer leaves, and hides then).
+function hideSoon(pane) {
+  if (!pane) return;
+  clearTimeout(pane.revealTimer);
+  clearTimeout(pane.hideTimer);
+  pane.hideTimer = setTimeout(() => {
+    if (pane === handlePane || pane.querySelector(".bar.open, .bar :focus-visible")) return;
+    pane.classList.remove("revealed");
+  }, HIDE_DELAY);
+}
+
+function hideNow(pane) {
+  clearTimeout(pane.revealTimer);
+  clearTimeout(pane.hideTimer);
+  pane.classList.remove("revealed");
+}
+
+const onHandle = (el) => el?.closest?.(".reveal, .bar");
+
+// The handle sits right on the panel's top edge, so a pointer aimed at it easily
+// overshoots by a few px into the gap above (or the window's edge). That strip
+// counts as the handle too, so the toolbar doesn't fold and unfold again.
+const EDGE_SLACK = 12;
+let handlePane = null; // the panel whose handle the pointer is on
+
+function paneAboveHandle(x, y) {
+  for (const pane of paneEls.values()) {
+    const r = pane.getBoundingClientRect();
+    const half = Math.max(44, pane.querySelector(".bar").offsetWidth / 2);
+    if (y < r.top && y >= r.top - EDGE_SLACK && Math.abs(x - (r.left + r.width / 2)) <= half) return pane;
+  }
+  return null;
+}
+
+function setHandlePane(pane) {
+  if (pane === handlePane) return;
+  const prev = handlePane;
+  handlePane = pane;
+  if (prev) hideSoon(prev);
+  if (pane) revealSoon(pane);
+}
+
+document.addEventListener(
+  "pointermove",
+  (event) => {
+    if (drag) return;
+    const on = onHandle(event.target);
+    setHandlePane(on ? on.closest(".pane") : paneAboveHandle(event.clientX, event.clientY));
+  },
+  { passive: true },
+);
+
+// Moving onto a site: the hub stops getting pointer moves there.
+// Leaving the window (relatedTarget null) keeps things as they are until it's back.
+document.addEventListener("pointerout", (event) => {
+  if (event.relatedTarget?.tagName === "IFRAME") setHandlePane(null);
+});
+document.addEventListener("pointerover", (event) => {
+  if (event.target.tagName === "IFRAME") setHandlePane(null); // came back in over a site
+});
+
+// Keyboard users reach the toolbar by Tab.
+split.addEventListener("focusin", (event) => {
+  if (event.target.closest(".bar") && event.target.matches(":focus-visible")) revealBar(event.target.closest(".pane"));
+});
+split.addEventListener("focusout", (event) => {
+  if (event.target.closest(".bar")) hideSoon(event.target.closest(".pane"));
+});
+
+function foldAllBars() {
+  for (const bar of split.querySelectorAll(".bar.open")) setBarOpen(bar, false);
+}
+
+split.addEventListener("transitionend", (event) => {
+  if (event.propertyName !== "width" || !event.target.matches(".bar-more")) return;
+  const bar = event.target.closest(".bar");
+  if (bar?.classList.contains("open")) bar.classList.add("settled");
+});
+
+split.addEventListener("pointerover", (event) => {
+  const bar = event.target.closest(".bar");
+  if (bar) clearTimeout(bar.foldTimer);
+});
+
+split.addEventListener("pointerout", (event) => {
+  const bar = event.target.closest(".bar.open");
+  if (!bar || bar.contains(event.relatedTarget)) return;
+  clearTimeout(bar.foldTimer);
+  bar.foldTimer = setTimeout(() => {
+    if (!bar.matches(":hover") && !bar.querySelector(":focus-visible")) setBarOpen(bar, false);
+  }, FOLD_DELAY);
 });
 
 // ---------- Editor dialog ----------
@@ -394,18 +565,603 @@ editor.addEventListener("click", (event) => {
   if (event.target === editor) editor.close();
 });
 
-// Escape restores a maximized panel (when focus is on the hub, not inside a site).
+// ---------- Drag to move ----------
+// Grab a tile by its grip: it shrinks to a small live thumbnail under the cursor and a
+// dashed outline marks where it came from. Nothing else moves while you drag; a
+// labeled highlight shows what a drop will do:
+//   centre of another tile  -> "Swap"       the two trade places
+//   edge of another tile    -> "Move here"  takes that half of the tile
+//   outer edge of the hub   -> "Move here"  becomes a full-height column / full-width row
+// On drop every tile slides to its new spot. Tiles are positioned by leaf id, so no
+// site reloads. Esc (or dropping on its own spot) puts the tile back.
+
+const ANIM_MS = 260;
+const THUMB_W = 280; // max on-screen size of the held tile
+const THUMB_H = 190;
+const HUB_EDGE = 40; // px band along the hub's outer edge
+const TILE_EDGE = 0.3; // outer 30% of a tile on each side
+const HUB_SHARE = 0.33; // share a tile gets when moved to the hub edge
+
+let drag = null; // { id, startX, startY, grabX, grabY, active, zone }
+let animTimer = 0;
+
+const dropPreview = document.createElement("div");
+dropPreview.id = "drop-preview";
+const dragOrigin = document.createElement("div");
+dragOrigin.id = "drag-origin";
+split.append(dropPreview, dragOrigin);
+
+function swapLeafContents(aId, bId) {
+  const a = find(aId)?.node;
+  const b = find(bId)?.node;
+  if (!a || !b) return false;
+  const tmp = { ...a };
+  Object.assign(a, b);
+  Object.assign(b, tmp);
+  return true;
+}
+
+// Move a leaf next to a target (or to the hub edge) by detaching it and
+// splitting the target in the dropped direction.
+function dockLeaf(id, zone) {
+  const hit = find(id);
+  if (!hit?.parent) return false;
+  const leaf = hit.node;
+  replaceNode(hit.parent.id, hit.parent.a.id === id ? hit.parent.b : hit.parent.a);
+
+  const first = zone.side === "left" || zone.side === "top";
+  const dir = zone.side === "left" || zone.side === "right" ? "row" : "col";
+  const target = zone.kind === "hub" ? tree : find(zone.id)?.node;
+  if (!target) return false;
+  const ratio = zone.kind === "hub" ? (first ? HUB_SHARE : 1 - HUB_SHARE) : 0.5;
+  const node = {
+    type: "split", id: uid(), dir, ratio,
+    a: first ? leaf : target,
+    b: first ? target : leaf,
+  };
+  if (zone.kind === "hub") tree = node;
+  else replaceNode(target.id, node);
+  return true;
+}
+
+function zoneAt(x, y) {
+  const { width: W, height: H } = split.getBoundingClientRect();
+  if (x < HUB_EDGE) return { kind: "hub", side: "left" };
+  if (x > W - HUB_EDGE) return { kind: "hub", side: "right" };
+  if (y < HUB_EDGE) return { kind: "hub", side: "top" };
+  if (y > H - HUB_EDGE) return { kind: "hub", side: "bottom" };
+
+  for (const [id, s] of slots) {
+    if (x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
+    if (id === drag.id) return null; // over its own spot: drop puts it back
+    const rx = (x - s.x) / s.w;
+    const ry = (y - s.y) / s.h;
+    const sides = { left: rx, right: 1 - rx, top: ry, bottom: 1 - ry };
+    const [side, dist] = Object.entries(sides).sort((a, b) => a[1] - b[1])[0];
+    return dist < TILE_EDGE ? { kind: "tile", id, side } : { kind: "swap", id };
+  }
+  return null;
+}
+
+function zoneRect(zone) {
+  const { width: W, height: H } = split.getBoundingClientRect();
+  const base = zone.kind === "hub" ? { x: 0, y: 0, w: W, h: H } : slots.get(zone.id);
+  if (zone.kind === "swap") return { ...base };
+  const share = zone.kind === "hub" ? HUB_SHARE : 0.5;
+  const r = { ...base };
+  if (zone.side === "left") r.w = base.w * share;
+  if (zone.side === "right") { r.w = base.w * share; r.x = base.x + base.w - r.w; }
+  if (zone.side === "top") r.h = base.h * share;
+  if (zone.side === "bottom") { r.h = base.h * share; r.y = base.y + base.h - r.h; }
+  return r;
+}
+
+const sameZone = (a, b) =>
+  a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id && a.side === b.side);
+
+function showPreview(zone) {
+  if (!zone) {
+    dropPreview.classList.remove("show");
+    return;
+  }
+  const r = zoneRect(zone);
+  if (!dropPreview.classList.contains("show")) {
+    // Appear in place instead of sliding in from the last spot.
+    dropPreview.style.transition = "none";
+    place(dropPreview, r.x, r.y, r.w, r.h);
+    dropPreview.offsetWidth; // flush styles
+    dropPreview.style.transition = "";
+  }
+  place(dropPreview, r.x, r.y, r.w, r.h);
+  dropPreview.dataset.label = zone.kind === "swap" ? "Swap" : "Move here";
+  dropPreview.classList.add("show");
+}
+
+// ---------- Wiggle ----------
+// The held tile hangs from the point you grabbed, like a jiggle bone (in the spirit
+// of wiggle.three.tools): it swings against the direction you move it, overshoots
+// and settles when you stop. A softer shear makes it bend like a sticker, and a
+// slight 3D tilt makes it flutter. Its size springs too, with a small bounce on
+// pickup and on drop. Each is a damped spring stepped every frame; the CSS slide to
+// the new slot on drop runs alongside. (A live site can't be mesh-deformed like the
+// Three.js version, so swing + shear + tilt stand in for the bend.)
+
+const SPRINGS = {
+  angle: { stiffness: 300, damping: 24 }, // swings and settles with one small overshoot
+  shearX: { stiffness: 180, damping: 9 }, // softer and later: the jelly part
+  shearY: { stiffness: 180, damping: 9 },
+  tiltX: { stiffness: 260, damping: 14 },
+  tiltY: { stiffness: 260, damping: 14 },
+  scale: { stiffness: 1400, damping: 68 }, // snappy, no overshoot
+};
+const SWING_PER_SPEED = 0.011; // degrees of swing per px/s of cursor speed
+const SHEAR_PER_SPEED = 0.006;
+const TILT_PER_SPEED = 0.006;
+const MAX_SWING = 14; // degrees
+const MAX_SHEAR = 8;
+const MAX_TILT = 9;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+const clampTo = (max, v) => Math.max(-max, Math.min(max, v));
+const easeOut01 = (t) => t * (2 - t);
+
+const wiggle = {
+  pane: null, held: false, frame: 0, last: 0, targetScale: 1,
+  mesh: false, // drawing a bendable snapshot (mesh.js) instead of the live panel
+  pivot: { x: 0, y: 0, vx: 0, vy: 0 }, // grab point on the mesh, in hub pixels
+  hub: { left: 0, top: 0 },
+  value: {}, speed: {}, // per spring: current value and its velocity
+  x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0,
+  grabX: 0.5, grabY: 0.5,
+  airborne: 0, // seconds since it was let go
+};
+
+function resetWiggleSprings() {
+  for (const key in SPRINGS) {
+    wiggle.value[key] = key === "scale" ? 1 : 0;
+    wiggle.speed[key] = 0;
+  }
+}
+
+function wiggleStart(pane, x, y, targetScale) {
+  if (wiggle.pane && wiggle.pane !== pane) wiggleFinish();
+  const fresh = wiggle.pane !== pane;
+  Object.assign(wiggle, {
+    pane, held: true, targetScale,
+    x, y, prevX: x, prevY: y, vx: 0, vy: 0,
+    grabX: drag.grabX, grabY: drag.grabY,
+  });
+  if (fresh) resetWiggleSprings();
+  pane.classList.add("wiggling");
+  if (!wiggle.frame) {
+    wiggle.last = performance.now();
+    wiggle.frame = requestAnimationFrame(wiggleStep);
+  }
+}
+
+function wiggleMove(x, y) {
+  wiggle.x = x;
+  wiggle.y = y;
+}
+
+function wiggleRelease() {
+  wiggle.held = false;
+  wiggle.airborne = 0;
+  wiggle.targetScale = 1;
+  // The mesh flies to its new slot on a spring, carrying the throw's velocity.
+  wiggle.pivot.vx = wiggle.vx;
+  wiggle.pivot.vy = wiggle.vy;
+}
+
+// ---------- Bendable snapshot ----------
+// Grabbing a panel takes a screenshot of the tab (the only way to get pixels of
+// cross-origin sites) and crops it to the panel. While it's held and landing, that
+// snapshot is drawn as a soft mesh that bends (mesh.js) and the live panel is
+// hidden; it comes back once everything has settled. If the screenshot fails, the
+// live panel wiggles with CSS instead.
+//
+// Chrome won't let an extension screenshot chrome://newtab, which is why
+// redirect.js moves the new tab page to the extension's own address. If a
+// screenshot is still refused, snapshots turn off and every drag uses the wiggle.
+
+const PIVOT_SPRING = { stiffness: 260, damping: 24 }; // drop flight: lands with a small overshoot
+
+let canSnapshot = !!globalThis.chrome?.tabs?.captureVisibleTab;
+let snapshotProbed = false;
+
+const isPermissionError = (err) => /activeTab|permission/i.test(String(err?.message ?? err));
+
+// Find out at load whether this page may be captured, so the new tab page never
+// hides its toolbar for a screenshot that's bound to fail.
+async function probeSnapshot() {
+  if (snapshotProbed || !canSnapshot || document.visibilityState !== "visible") return;
+  snapshotProbed = true;
+  try {
+    await chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, { format: "jpeg", quality: 1 });
+  } catch (err) {
+    if (isPermissionError(err)) canSnapshot = false;
+  }
+}
+
+async function snapshotPane(pane) {
+  if (reducedMotion.matches || !canSnapshot) return null;
+  document.body.classList.add("capturing"); // keep the toolbar out of the picture
+  try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const rect = pane.getBoundingClientRect();
+    const url = await chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, {
+      format: "jpeg",
+      quality: 92,
+    });
+    const full = await createImageBitmap(await (await fetch(url)).blob());
+    const k = full.width / innerWidth;
+    const crop = await createImageBitmap(full, rect.left * k, rect.top * k, rect.width * k, rect.height * k);
+    full.close();
+    return crop;
+  } catch (err) {
+    if (isPermissionError(err)) canSnapshot = false;
+    else console.info("Split New Tab: no snapshot, using the live wiggle.", err);
+    return null;
+  } finally {
+    document.body.classList.remove("capturing");
+  }
+}
+
+// The pose of a panel lying flat in its slot, grabbed where this drag grabbed it.
+function slotPose(slot) {
+  return {
+    px: slot.x + wiggle.grabX * slot.w, py: slot.y + wiggle.grabY * slot.h,
+    gx: wiggle.grabX, gy: wiggle.grabY, w: slot.w, h: slot.h, angle: 0,
+  };
+}
+
+// `peel`: the panel is still lying in its slot, so peel it off from there. When the
+// snapshot arrives late the live panel has already moved, so start out lifted.
+function engageMesh(pane, image, peel) {
+  if (!wiggle.pane || wiggle.pane !== pane || wiggle.mesh) return;
+  const slot = slots.get(pane.dataset.id);
+  if (!Mesh.begin(split, image, peel && slot ? slotPose(slot) : null)) return;
+  const box = split.getBoundingClientRect();
+  wiggle.hub = { left: box.left, top: box.top };
+  wiggle.pivot = { x: wiggle.x - box.left, y: wiggle.y - box.top, vx: 0, vy: 0 };
+  wiggle.mesh = true;
+  pane.classList.add("meshed");
+}
+
+function wiggleFinish() {
+  cancelAnimationFrame(wiggle.frame);
+  wiggle.frame = 0;
+  const pane = wiggle.pane;
+  wiggle.pane = null;
+  if (!pane) return;
+  if (wiggle.mesh) {
+    wiggle.mesh = false;
+    pane.classList.remove("meshed");
+    Mesh.end();
+  }
+  pane.classList.remove("wiggling");
+  pane.style.transform = "";
+  pane.style.transformOrigin = "";
+  pane.style.removeProperty("--drag-scale");
+}
+
+function spring({ stiffness, damping }, value, velocity, target, dt) {
+  velocity += (stiffness * (target - value) - damping * velocity) * dt;
+  return [value + velocity * dt, velocity];
+}
+
+function wiggleStep(now) {
+  const w = wiggle;
+  if (!w.pane) return;
+  const dt = Math.min(0.05, (now - w.last) / 1000) || 1 / 60;
+  w.last = now;
+
+  // Cursor velocity (px/s), smoothed; it fades out once the tile is let go.
+  if (w.held) {
+    w.vx += ((w.x - w.prevX) / dt - w.vx) * 0.35;
+    w.vy += ((w.y - w.prevY) / dt - w.vy) * 0.35;
+  } else {
+    w.vx *= 0.8;
+    w.vy *= 0.8;
+  }
+  w.prevX = w.x;
+  w.prevY = w.y;
+
+  // The body lags behind the pivot: swing so the tile's centre trails the motion.
+  // (rx, ry) points from the grab point to the tile's centre.
+  const slot = slots.get(w.pane.dataset.id) || { w: 1, h: 1 };
+  const rx = (0.5 - w.grabX) * slot.w;
+  const ry = (0.5 - w.grabY) * slot.h;
+  const len = Math.hypot(rx, ry) || 1;
+  const lag = (w.vx * ry - w.vy * rx) / len;
+  const target = {
+    angle: clampTo(MAX_SWING, lag * SWING_PER_SPEED),
+    // The far side drags behind a bit more than the swing alone: a soft bend.
+    shearX: clampTo(MAX_SHEAR, -w.vx * Math.sign(ry || 1) * SHEAR_PER_SPEED),
+    shearY: clampTo(MAX_SHEAR, -w.vy * Math.sign(rx || 1) * SHEAR_PER_SPEED),
+    // The trailing edge lifts off the page as it moves.
+    tiltX: clampTo(MAX_TILT, -w.vy * TILT_PER_SPEED),
+    tiltY: clampTo(MAX_TILT, w.vx * TILT_PER_SPEED),
+    // The shrink rides along with the peel (fast first, easing out), so it starts
+    // at once and has no jump when the peel ends.
+    scale: 1 + (w.targetScale - 1) * (w.mesh ? easeOut01(Mesh.peeled) : 1),
+  };
+
+  const v = w.value;
+  if (reducedMotion.matches) {
+    for (const key in SPRINGS) v[key] = key === "scale" ? target.scale : 0;
+  } else {
+    // Small fixed substeps keep the springs stable at any frame rate.
+    const steps = Math.ceil(dt / (1 / 240));
+    for (let i = 0; i < steps; i++) {
+      for (const key in SPRINGS) {
+        [v[key], w.speed[key]] = spring(SPRINGS[key], v[key], w.speed[key], target[key], dt / steps);
+      }
+    }
+  }
+
+  let meshAtRest = true;
+  if (w.mesh) {
+    // Held: pinned under the cursor. Dropped: springs to the grab point of its new slot.
+    const p = w.pivot;
+    if (w.held) {
+      p.x = w.x - w.hub.left;
+      p.y = w.y - w.hub.top;
+    } else {
+      const tx = slot.x + w.grabX * slot.w;
+      const ty = slot.y + w.grabY * slot.h;
+      [p.x, p.vx] = spring(PIVOT_SPRING, p.x, p.vx, tx, dt);
+      [p.y, p.vy] = spring(PIVOT_SPRING, p.y, p.vy, ty, dt);
+      // Nearly home (or taking too long): press it down onto its new slot.
+      w.airborne += dt;
+      if (Math.hypot(p.x - tx, p.y - ty) < 28 || w.airborne > 0.5) Mesh.stick(slotPose(slot));
+    }
+    Mesh.frame({
+      px: p.x, py: p.y, gx: w.grabX, gy: w.grabY,
+      w: slot.w * v.scale, h: slot.h * v.scale,
+      angle: (v.angle * Math.PI) / 180,
+    }, dt);
+    meshAtRest = Mesh.settled();
+  } else {
+    w.pane.style.transform =
+      `perspective(1400px) scale(${v.scale}) rotateX(${v.tiltX}deg) rotateY(${v.tiltY}deg) ` +
+      `rotate(${v.angle}deg) skew(${v.shearX}deg, ${v.shearY}deg)`;
+    w.pane.style.setProperty("--drag-scale", v.scale);
+  }
+
+  // Once the sticker is down nothing else shows, so the mesh decides on its own.
+  const settled =
+    !w.held && meshAtRest &&
+    (w.mesh || Object.keys(SPRINGS).every((key) =>
+      key === "scale"
+        ? Math.abs(v.scale - 1) < 0.0005 && Math.abs(w.speed.scale) < 0.005
+        : Math.abs(v[key]) < 0.03 && Math.abs(w.speed[key]) < 0.3));
+  if (settled) wiggleFinish();
+  else w.frame = requestAnimationFrame(wiggleStep);
+}
+
+function followCursor(event) {
+  // The tile keeps its slot size and is scaled down around the grab point,
+  // so the point you grabbed stays under the cursor.
+  const pane = paneEls.get(drag.id);
+  const slot = slots.get(drag.id);
+  const box = split.getBoundingClientRect();
+  pane.style.left = `${event.clientX - box.left - drag.grabX * slot.w}px`;
+  pane.style.top = `${event.clientY - box.top - drag.grabY * slot.h}px`;
+}
+
+function startDrag() {
+  drag.active = true;
+  foldAllBars();
+  const pane = paneEls.get(drag.id);
+  const slot = slots.get(drag.id);
+  const scale = Math.min(1, THUMB_W / slot.w, THUMB_H / slot.h);
+  pane.style.transformOrigin = `${drag.grabX * 100}% ${drag.grabY * 100}%`;
+  pane.classList.add("drag-source");
+  wiggleStart(pane, drag.startX, drag.startY, scale);
+  if (drag.image) engageMesh(pane, drag.image, true);
+  place(dragOrigin, slot.x, slot.y, slot.w, slot.h);
+  dragOrigin.classList.add("show");
+  document.body.classList.add("swapping");
+}
+
+function endDrag(commit) {
+  if (!drag) return;
+  const { id, active, zone } = drag;
+  drag = null;
+  document.body.classList.remove("swapping");
+  showPreview(null);
+  dragOrigin.classList.remove("show");
+  if (!active) return;
+
+  let changed = false;
+  if (commit && zone) {
+    changed = zone.kind === "swap" ? swapLeafContents(id, zone.id) : dockLeaf(id, zone);
+  }
+  if (changed) save();
+
+  // Let every tile (including the held one) glide to its slot.
+  clearTimeout(animTimer);
+  split.classList.add("animating");
+  const pane = paneEls.get(id);
+  pane?.classList.remove("drag-source");
+  render();
+  wiggleRelease(); // springs back to full size and stops swinging as it lands
+  animTimer = setTimeout(() => split.classList.remove("animating"), ANIM_MS + 60);
+}
+
+split.addEventListener("pointerdown", (event) => {
+  const grip = event.target.closest(".grip");
+  if (!grip || event.button !== 0) return;
+  event.preventDefault();
+  grip.setPointerCapture(event.pointerId);
+  const pane = grip.closest(".pane");
+  hideNow(pane);
+  // A panel still landing from the last drag shows a snapshot; put the live one back first.
+  wiggleFinish();
+  const rect = pane.getBoundingClientRect();
+  const current = {
+    id: pane.dataset.id,
+    startX: event.clientX,
+    startY: event.clientY,
+    grabX: (event.clientX - rect.left) / rect.width,
+    grabY: (event.clientY - rect.top) / rect.height,
+    active: false,
+    zone: null,
+    image: null,
+  };
+  drag = current;
+  snapshotPane(pane).then((image) => {
+    if (!image) return;
+    if (drag !== current) return image.close(); // let go before it was ready
+    current.image = image;
+    if (current.active) engageMesh(pane, image, false);
+  });
+});
+
+split.addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  if (!drag.active) {
+    // Small threshold so a plain click on the handle doesn't start a drag.
+    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+    startDrag();
+  }
+
+  followCursor(event);
+  wiggleMove(event.clientX, event.clientY);
+
+  const box = split.getBoundingClientRect();
+  const zone = zoneAt(event.clientX - box.left, event.clientY - box.top);
+  if (!sameZone(zone, drag.zone)) {
+    drag.zone = zone;
+    showPreview(zone);
+  }
+});
+
+split.addEventListener("pointerup", () => endDrag(true));
+split.addEventListener("pointercancel", () => endDrag(false));
+split.addEventListener("lostpointercapture", () => endDrag(false));
+
+// Escape cancels a drag, folds an open toolbar, or restores a maximized panel
+// (when focus is on the hub, not inside a site).
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && maxId && !editor.open) {
+  if (event.key !== "Escape" || editor.open) return;
+  if (drag) return endDrag(false);
+  if (split.querySelector(".bar.open")) return foldAllBars();
+  if (maxId) {
     maxId = null;
     render();
   }
 });
 
+// Re-register whenever the hub comes back into view (cheap, and self-heals
+// if the background worker lost its state).
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || globalThis.hubRedirecting) return;
+  allowFraming();
+  probeSnapshot();
+});
+
+// ---------- Type to go ----------
+// The new tab page now lives at the extension's own address (see redirect.js), so
+// after ⌘T the cursor isn't in the address bar. Instead, typing anywhere on the hub
+// (or pasting) opens a search / address field, focused from the start:
+//   Enter -> go there in this tab      ⌘/Ctrl+Enter -> in a new tab      Esc -> close
+// Words go to your default search engine; anything that looks like an address opens.
+
+const goForm = document.getElementById("go");
+const goInput = document.getElementById("go-input");
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+if (!isMac) goForm.querySelector(".go-hint kbd:nth-of-type(2)").textContent = "Ctrl+↵";
+
+function setGoOpen(open) {
+  goForm.classList.toggle("open", open);
+}
+
+function clearGo() {
+  goInput.value = "";
+  setGoOpen(false);
+}
+
+// What the text means: { url } to open, or { search } to look up.
+function goTarget(raw) {
+  const text = raw.trim();
+  if (!text) return null;
+  if (/\s/.test(text)) return { search: text };
+  if (/^(https?|file|chrome|chrome-extension|about|view-source|data):/i.test(text)) return { url: text };
+  if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(text)) return { url: `http://${text}` };
+  if (/^[\d.]+$/.test(text) && text.split(".").length !== 4) return { search: text }; // a number, not an IP
+  const url = normalizeUrl(text);
+  return url ? { url } : { search: text };
+}
+
+async function go(target, newTab) {
+  const chromeApi = globalThis.chrome;
+  if (target.search) {
+    if (chromeApi?.search?.query) {
+      return chromeApi.search.query({ text: target.search, disposition: newTab ? "NEW_TAB" : "CURRENT_TAB" });
+    }
+    target = { url: `https://www.google.com/search?q=${encodeURIComponent(target.search)}` };
+  }
+  if (newTab) {
+    if (chromeApi?.tabs?.create) return chromeApi.tabs.create({ url: target.url });
+    return window.open(target.url, "_blank", "noopener");
+  }
+  if (chromeApi?.tabs?.update) return chromeApi.tabs.update({ url: target.url });
+  location.href = target.url;
+}
+
+goInput.addEventListener("input", () => {
+  if (!goInput.value.trim()) goInput.value = ""; // a stray space doesn't open it
+  setGoOpen(goInput.value !== "");
+});
+
+goInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    const target = goTarget(goInput.value);
+    if (!target) return;
+    const newTab = isMac ? event.metaKey : event.ctrlKey;
+    go(target, newTab);
+    if (newTab) clearGo();
+  } else if (event.key === "Escape" && goInput.value) {
+    event.preventDefault();
+    event.stopPropagation(); // don't also fold toolbars or restore a maximized panel
+    clearGo();
+  }
+});
+
+goInput.addEventListener("blur", clearGo);
+goForm.addEventListener("submit", (event) => event.preventDefault());
+
+const isTextField = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+
+// A printable key on the hub moves focus to the field, and the key lands in it.
+document.addEventListener("keydown", (event) => {
+  if (event.key.length !== 1 || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+  if (editor.open || drag || isTextField(document.activeElement)) return;
+  // Space on a focused button presses it.
+  if (event.key === " " && document.activeElement && document.activeElement !== document.body) return;
+  goInput.focus({ preventScroll: true });
+});
+
+document.addEventListener("paste", (event) => {
+  if (editor.open || isTextField(document.activeElement)) return;
+  const text = event.clipboardData?.getData("text")?.trim();
+  if (!text) return;
+  event.preventDefault();
+  goInput.focus({ preventScroll: true });
+  goInput.value = text;
+  setGoOpen(true);
+});
+
 // ---------- Start ----------
 
 (async () => {
+  if (globalThis.hubRedirecting) return; // redirect.js is moving this tab to ?hub
   const [saved] = await Promise.all([load(), allowFraming()]);
   tree = saved;
   render();
+  goInput.focus({ preventScroll: true }); // so typing right after ⌘T lands in the field
+  probeSnapshot();
 })();

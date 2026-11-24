@@ -4,20 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>New Tab</title>
+  <script src="redirect.js"></script>
   <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-reload" viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12 1.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-open" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 10v3.5H2.5V4H6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-edit" viewBox="0 0 16 16"><path d="M10.5 2.5 13.5 5.5 5.5 13.5H2.5v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
-    <symbol id="i-split-row" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.5h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z" fill="currentColor"/></symbol>
-    <symbol id="i-split-col" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 8h12v3.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="currentColor"/></symbol>
-    <symbol id="i-max" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-restore" viewBox="0 0 16 16"><path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
-  </svg>
-
   <main id="split" aria-label="Panels"></main>
 
   <template id="pane-template">
@@ -26,14 +16,23 @@
       <button class="empty" type="button" data-action="edit"><span class="num"></span><span class="hint">Add a site</span></button>
       <div class="reveal" aria-hidden="true"></div>
       <div class="bar">
-        <button type="button" class="host needs-url" data-action="edit" title="Change site"></button>
-        <button type="button" class="needs-url" data-action="reload" data-tip="Reload" aria-label="Reload"><svg><use href="#i-reload"/></svg></button>
-        <button type="button" class="needs-url" data-action="open" data-tip="Open in new tab" aria-label="Open in new tab"><svg><use href="#i-open"/></svg></button>
-        <span class="sep needs-url"></span>
-        <button type="button" class="max-btn" data-action="maximize" data-tip="Maximize" aria-label="Maximize"><svg><use href="#i-max"/></svg></button>
-        <button type="button" data-action="split-row" data-tip="Split right" aria-label="Split right"><svg><use href="#i-split-row"/></svg></button>
-        <button type="button" data-action="split-col" data-tip="Split below" aria-label="Split below"><svg><use href="#i-split-col"/></svg></button>
-        <button type="button" data-action="close" data-tip="Close" aria-label="Close panel"><svg><use href="#i-close"/></svg></button>
+        <button type="button" class="grip" data-tip="Drag to move" aria-label="Drag to move this panel"><img src="icons/drag-handle.svg" alt=""></button>
+        <div class="bar-more">
+          <div class="bar-more-inner">
+            <img class="bar-divider" src="icons/divider.svg" alt="">
+            <div class="bar-group">
+              <button type="button" class="host needs-url" data-action="edit" data-tip="Change site"></button>
+              <button type="button" class="max-btn" data-action="maximize" data-tip="Maximize" aria-label="Maximize"><img src="icons/fullscreen.svg" alt=""></button>
+              <button type="button" data-action="split-col" data-tip="Split below" aria-label="Split below"><img src="icons/split-down.svg" alt=""></button>
+              <button type="button" data-action="split-row" data-tip="Split right" aria-label="Split right"><img src="icons/split-right.svg" alt=""></button>
+              <button type="button" data-action="close" data-tip="Close" aria-label="Close panel"><img src="icons/cross.svg" alt=""></button>
+            </div>
+            <img class="bar-divider" src="icons/divider.svg" alt="">
+          </div>
+        </div>
+        <button type="button" class="toggle" data-action="toggle-bar" data-tip="Controls" aria-label="Show controls" aria-expanded="false">
+          <img class="i-menu" src="icons/menu.svg" alt=""><img class="i-chevron" src="icons/chevron.svg" alt="">
+        </button>
       </div>
     </section>
   </template>
@@ -50,6 +49,12 @@
     </div>
   </dialog>
 
+  <form id="go" role="search" autocomplete="off">
+    <input id="go-input" type="text" aria-label="Search or type a web address" placeholder="Search or type a web address" spellcheck="false" autocapitalize="off">
+    <p class="go-hint" aria-hidden="true"><kbd>↵</kbd> go <kbd>⌘↵</kbd> new tab <kbd>esc</kbd> close</p>
+  </form>
+
+  <script src="mesh.js"></script>
   <script src="newtab.js"></script>
   <script src="dev-reload.js"></script>
 </body>

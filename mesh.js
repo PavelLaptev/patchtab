@@ -1,0 +1,492 @@
+// Sticker mesh for the held panel (in the spirit of wiggle.three.tools).
+//
+// A live site in an iframe can only be rotated or skewed, never bent. So while a
+// panel is dragged, newtab.js hands us a snapshot of it and hides the real panel; we
+// draw the snapshot on a WebGL grid that behaves like a sticker:
+//   - peel: on pickup it comes unstuck from the grab point outward, the far side
+//     holding on to the page for a moment;
+//   - held: it bends like stiff paper. A grid of "bones" sits on near-critically
+//     damped springs toward where a rigid sheet would be, stiff under the cursor and
+//     softer far away, so the far side trails and catches up without rippling. The
+//     more a part trails, the more it curls up off the page and catches the light;
+//   - stick: on landing it presses down from the grab point outward, its shadow
+//     shrinking as it meets the page, and its edges flutter down like paper.
+// Every vertex follows the bones through a smooth (Catmull-Rom) curve, so the sheet
+// curves instead of creasing. Once it has stuck, the live panel returns.
+
+const Mesh = (() => {
+  const SEGMENTS = 28; // grid quads per side
+  const BONES = 6; // control points per side
+  const K_NEAR = 1400; // spring stiffness right at the grab point
+  const K_FAR = 320; // ... and at the far corner
+  const DAMPING_RATIO = 0.92; // just under critical: trails and catches up, no ripples
+  const MAX_LAG = 0.22; // furthest a bone may trail, as a share of the sheet's size
+  const LIFT = 34; // how far a peeled sheet rises off the page (px)
+  const CURL = 0.7; // extra rise per px a part trails behind
+  const MAX_CURL = 46;
+  const PERSPECTIVE = 900; // camera distance (px): raised parts look bigger
+  const PEEL_TIME = 0.14; // seconds for the peel to run across the sheet
+  const STICK_TIME = 0.32; // seconds for the press to run out to the edges
+  // Paper doesn't bounce as a whole: once the press has reached a part of the sheet,
+  // the air under it makes that part flutter: one hop up off the page, a smaller
+  // second one, and it lies flat. Only the edges hop; the middle is already held down.
+  const FLUTTER = 30; // first hop at the edges (px off the page)
+  const HOPS = [ // [seconds, height as a share of FLUTTER]
+    [0.2, 1],
+    [0.14, 0.3],
+  ];
+  const HOPS_TIME = HOPS.reduce((sum, [time]) => sum + time, 0);
+  const LAND_TIME = STICK_TIME * 0.7 + HOPS_TIME + 0.02; // when the live panel takes over
+  const RADIUS = 14; // smallest on-screen corner radius (px), while shrunk down
+  const BORDER = 2; // accent outline (px)
+  const LIGHT = (() => { // from the top left, toward the page
+    const l = [-0.35, -0.55, 0.76];
+    const n = Math.hypot(...l);
+    return l.map((c) => c / n);
+  })();
+
+  const VERTEX = `
+    attribute vec2 a_pos;
+    attribute vec2 a_uv;
+    attribute float a_light;
+    uniform vec2 u_view;
+    varying vec2 v_uv;
+    varying float v_light;
+    void main() {
+      v_uv = a_uv;
+      v_light = a_light;
+      gl_Position = vec4(a_pos.x / u_view.x * 2.0 - 1.0, 1.0 - a_pos.y / u_view.y * 2.0, 0.0, 1.0);
+    }`;
+
+  // Rounded corners and the accent outline, measured in the sheet's own pixels;
+  // slopes facing the light get brighter, the others a little darker.
+  const FRAGMENT = `
+    precision mediump float;
+    uniform sampler2D u_tex;
+    uniform vec2 u_size;
+    uniform vec3 u_accent;
+    uniform float u_radius;
+    uniform float u_border;
+    uniform float u_ring;
+    varying vec2 v_uv;
+    varying float v_light;
+    void main() {
+      vec2 p = (v_uv - 0.5) * u_size;
+      vec2 q = abs(p) - (u_size * 0.5 - u_radius);
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
+      float alpha = clamp(0.5 - d, 0.0, 1.0);
+      float ring = clamp(d + u_border + 0.5, 0.0, 1.0) * u_ring;
+      vec3 color = mix(texture2D(u_tex, v_uv).rgb, u_accent, ring);
+      float shade = v_light - 1.0;
+      color = shade > 0.0 ? mix(color, vec3(1.0), shade) : color * (1.0 + shade);
+      gl_FragColor = vec4(color * alpha, alpha);
+    }`;
+
+  const COUNT = (SEGMENTS + 1) ** 2;
+  let canvas = null;
+  let gl = null;
+  let loc = null;
+  let posBuffer = null;
+  let lightBuffer = null;
+  let texture = null;
+  let indexCount = 0;
+  const positions = new Float32Array(COUNT * 2);
+  const lights = new Float32Array(COUNT);
+  const heights = new Float32Array(COUNT);
+
+  // Bones: current position, velocity and rigid target, in hub pixels.
+  const bones = Array.from({ length: BONES * BONES }, () => ({ x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0 }));
+  let fresh = true;
+
+  // "peel" -> "held" -> "stick" -> "done". `anchor` is the pose of the page the
+  // sheet is coming off (peel) or going onto (stick).
+  let paneRadius = 20; // the live panel's corner radius (--radius), in CSS px
+  let paneSize = [1, 1]; // the snapshot's size in CSS px
+  let phase = "held";
+  let phaseTime = 0;
+  let anchor = null;
+
+  function setup(container) {
+    canvas = document.createElement("canvas");
+    canvas.id = "mesh-layer";
+    container.append(canvas);
+    gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: true });
+    if (!gl) return false;
+
+    const compile = (type, src) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, src);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      return shader;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT));
+    gl.linkProgram(program);
+    gl.useProgram(program);
+    loc = {
+      pos: gl.getAttribLocation(program, "a_pos"),
+      uv: gl.getAttribLocation(program, "a_uv"),
+      light: gl.getAttribLocation(program, "a_light"),
+      view: gl.getUniformLocation(program, "u_view"),
+      size: gl.getUniformLocation(program, "u_size"),
+      accent: gl.getUniformLocation(program, "u_accent"),
+      radius: gl.getUniformLocation(program, "u_radius"),
+      border: gl.getUniformLocation(program, "u_border"),
+      ring: gl.getUniformLocation(program, "u_ring"),
+    };
+
+    // Static grid: texture coordinates and triangle indices.
+    const uvs = new Float32Array(COUNT * 2);
+    for (let j = 0; j <= SEGMENTS; j++) {
+      for (let i = 0; i <= SEGMENTS; i++) {
+        const k = (j * (SEGMENTS + 1) + i) * 2;
+        uvs[k] = i / SEGMENTS;
+        uvs[k + 1] = j / SEGMENTS;
+      }
+    }
+    const indices = [];
+    for (let j = 0; j < SEGMENTS; j++) {
+      for (let i = 0; i < SEGMENTS; i++) {
+        const a = j * (SEGMENTS + 1) + i;
+        const b = a + SEGMENTS + 1;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    indexCount = indices.length;
+
+    const attribute = (location, size, data, usage) => {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, usage);
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+      return buffer;
+    };
+    attribute(loc.uv, 2, uvs, gl.STATIC_DRAW);
+    posBuffer = attribute(loc.pos, 2, positions, gl.DYNAMIC_DRAW);
+    lightBuffer = attribute(loc.light, 1, lights, gl.DYNAMIC_DRAW);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    return true;
+  }
+
+  function accentColor() {
+    const probe = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    const m = probe.match(/^#([0-9a-f]{6})$/i);
+    if (!m) return [0.07, 0.07, 0.07];
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  // Sheet pose: grab point (px, py) in hub pixels, on-screen size (w, h),
+  // where on the sheet it was grabbed (gx, gy in 0..1), and rotation (radians).
+  function rigid(pose, u, v) {
+    const ox = (u - pose.gx) * pose.w;
+    const oy = (v - pose.gy) * pose.h;
+    const c = Math.cos(pose.angle);
+    const s = Math.sin(pose.angle);
+    return [pose.px + ox * c - oy * s, pose.py + ox * s + oy * c];
+  }
+
+  function stepBones(pose, dt) {
+    const reach = Math.max(pose.w, pose.h);
+    const maxLag = reach * MAX_LAG;
+    for (let j = 0; j < BONES; j++) {
+      for (let i = 0; i < BONES; i++) {
+        const b = bones[j * BONES + i];
+        const u = i / (BONES - 1);
+        const v = j / (BONES - 1);
+        [b.tx, b.ty] = rigid(pose, u, v);
+        if (fresh) {
+          b.x = b.tx; b.y = b.ty; b.vx = 0; b.vy = 0;
+          continue;
+        }
+        const dist = Math.hypot((u - pose.gx) * pose.w, (v - pose.gy) * pose.h);
+        const k = K_FAR + (K_NEAR - K_FAR) * Math.exp(-dist / (reach * 0.45));
+        const c = 2 * DAMPING_RATIO * Math.sqrt(k);
+        b.vx += (k * (b.tx - b.x) - c * b.vx) * dt;
+        b.vy += (k * (b.ty - b.y) - c * b.vy) * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        // Paper doesn't stretch: never let a corner trail far behind.
+        const lx = b.x - b.tx;
+        const ly = b.y - b.ty;
+        const lag = Math.hypot(lx, ly);
+        if (lag > maxLag) {
+          b.x = b.tx + (lx / lag) * maxLag;
+          b.y = b.ty + (ly / lag) * maxLag;
+          b.vx *= 0.5;
+          b.vy *= 0.5;
+        }
+      }
+    }
+    fresh = false;
+  }
+
+  // Catmull-Rom weights for the four samples around t (0..1 between p1 and p2).
+  function cubicWeights(t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return [
+      (-t3 + 2 * t2 - t) / 2,
+      (3 * t3 - 5 * t2 + 2) / 2,
+      (-3 * t3 + 4 * t2 + t) / 2,
+      (t3 - t2) / 2,
+    ];
+  }
+
+  const smoothstep = (a, b, x) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const easeOut = (t) => 1 - (1 - t) ** 3;
+
+  // How far each part of the sheet is off the page (0 = stuck, 1 = lifted): a
+  // front that runs out from the grab point, lifting (peel) or pressing (stick).
+  function liftAt(d, reach) {
+    if (phase === "held") return 1;
+    if (phase === "done") return 0;
+    const width = reach * 0.35 + 40;
+    const t = Math.min(1, phaseTime / (phase === "peel" ? PEEL_TIME : STICK_TIME));
+    const front = easeOut(t) * (reach + width);
+    const behind = smoothstep(front - width, front, d); // 0 once the front has passed
+    return phase === "peel" ? 1 - behind : behind;
+  }
+
+  // Height of a part of the sheet (d from the grab point) fluttering as it lands:
+  // nothing until the press reaches it, then smaller and smaller hops.
+  function flutter(d, reach, u, v) {
+    const width = reach * 0.35 + 40;
+    const reached = Math.min(1, (d + width) / (reach + width)); // share of the front's run
+    // When the press reaches it (inverse of easeOut), pulled closer together so the
+    // edges hop more or less as one instead of rippling.
+    const arrival = (1 - Math.cbrt(1 - reached)) * STICK_TIME * 0.7;
+    // Only the edges (the middle is held down), about the same all the way round.
+    const border = smoothstep(0.22, 0.5, Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5)));
+    const edge = border * (0.75 + 0.25 * (d / reach));
+    return FLUTTER * edge * hop(phaseTime - arrival);
+  }
+
+  // One part's height after the press reaches it at t = 0 (1 at the first peak).
+  function hop(t) {
+    if (t <= 0) return 0;
+    for (const [time, height] of HOPS) {
+      if (t < time) return height * Math.sin((Math.PI * t) / time);
+      t -= time;
+    }
+    return 0;
+  }
+
+  // Overall lift, for the shadow.
+  function overallLift() {
+    if (phase === "held") return 1;
+    if (phase === "done") return 0;
+    const t = Math.min(1, phaseTime / (phase === "peel" ? PEEL_TIME : STICK_TIME));
+    return phase === "peel" ? easeOut(t) : 1 - easeOut(t);
+  }
+
+  const lagX = new Float32Array(BONES * BONES);
+  const lagY = new Float32Array(BONES * BONES);
+
+  function buildVertices(pose) {
+    const last = BONES - 1;
+    for (let n = 0; n < bones.length; n++) {
+      lagX[n] = bones[n].x - bones[n].tx;
+      lagY[n] = bones[n].y - bones[n].ty;
+    }
+    const at = (i, j) => Math.min(last, Math.max(0, j)) * BONES + Math.min(last, Math.max(0, i));
+    const page = anchor || pose; // distances for the peel/stick front, in page pixels
+    const landing = phase === "stick";
+    const middle = landing && anchor ? rigid(anchor, 0.5, 0.5) : null;
+    const reach = Math.max(
+      ...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) =>
+        Math.hypot((u - page.gx) * page.w, (v - page.gy) * page.h)),
+    );
+
+    for (let j = 0; j <= SEGMENTS; j++) {
+      const v = j / SEGMENTS;
+      const fy = v * last;
+      const j1 = Math.min(last - 1, Math.floor(fy));
+      const wy = cubicWeights(fy - j1);
+      for (let i = 0; i <= SEGMENTS; i++) {
+        const u = i / SEGMENTS;
+        const fx = u * last;
+        const i1 = Math.min(last - 1, Math.floor(fx));
+        const wx = cubicWeights(fx - i1);
+        let ox = 0;
+        let oy = 0;
+        for (let b = 0; b < 4; b++) {
+          for (let a = 0; a < 4; a++) {
+            const w = wx[a] * wy[b];
+            const n = at(i1 - 1 + a, j1 - 1 + b);
+            ox += lagX[n] * w;
+            oy += lagY[n] * w;
+          }
+        }
+        let [x, y] = rigid(pose, u, v);
+        x += ox;
+        y += oy;
+
+        // Parts still stuck to the page stay where the page has them.
+        const d = Math.hypot((u - page.gx) * page.w, (v - page.gy) * page.h);
+        const lift = liftAt(d, reach);
+        if (anchor && lift < 1) {
+          const [ax, ay] = rigid(anchor, u, v);
+          x = ax + (x - ax) * lift;
+          y = ay + (y - ay) * lift;
+        }
+
+        // Raised parts (lifted, or curling up where they trail) look bigger.
+        // Raised parts (lifted, or curling up where they trail) look bigger, seen from
+        // above the cursor.
+        const raised = lift * (LIFT + Math.min(MAX_CURL, Math.hypot(ox, oy) * CURL));
+        const grow = PERSPECTIVE / (PERSPECTIVE - raised);
+        x = pose.px + (x - pose.px) * grow;
+        y = pose.py + (y - pose.py) * grow;
+        // Fluttering edges are seen from above the panel's middle, so no edge swings
+        // further out than another.
+        const hopping = middle ? flutter(d, reach, u, v) : 0;
+        if (hopping) {
+          const g = PERSPECTIVE / (PERSPECTIVE - hopping);
+          x = middle[0] + (x - middle[0]) * g;
+          y = middle[1] + (y - middle[1]) * g;
+        }
+        const k = j * (SEGMENTS + 1) + i;
+        positions[k * 2] = x;
+        positions[k * 2 + 1] = y;
+        heights[k] = raised + hopping;
+      }
+    }
+
+    // Light each vertex by the slope of the sheet there (flat = 1).
+    const dx = Math.max(1, (2 * pose.w) / SEGMENTS);
+    const dy = Math.max(1, (2 * pose.h) / SEGMENTS);
+    const c = Math.cos(pose.angle);
+    const s = Math.sin(pose.angle);
+    const h = (i, j) => heights[Math.min(SEGMENTS, Math.max(0, j)) * (SEGMENTS + 1) + Math.min(SEGMENTS, Math.max(0, i))];
+    for (let j = 0; j <= SEGMENTS; j++) {
+      for (let i = 0; i <= SEGMENTS; i++) {
+        const su = ((h(i + 1, j) - h(i - 1, j)) / dx) * 1.6;
+        const sv = ((h(i, j + 1) - h(i, j - 1)) / dy) * 1.6;
+        const gx = su * c - sv * s; // slope in screen axes
+        const gy = su * s + sv * c;
+        const len = Math.hypot(gx, gy, 1);
+        const light = (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / len / LIGHT[2];
+        lights[j * (SEGMENTS + 1) + i] = Math.min(1.22, Math.max(0.72, light));
+      }
+    }
+  }
+
+  return {
+    // Show a snapshot (ImageBitmap / canvas) on the mesh layer inside `container`.
+    // With `page` (the pose it's lying at), it peels off from there; without, it
+    // starts out already lifted.
+    begin(container, image, page = null) {
+      try {
+        if (!canvas && !setup(container)) return false;
+      } catch (err) {
+        console.warn("Split New Tab: mesh unavailable", err);
+        return false;
+      }
+      const box = container.getBoundingClientRect();
+      const dpr = devicePixelRatio || 1;
+      canvas.width = Math.round(box.width * dpr);
+      canvas.height = Math.round(box.height * dpr);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.uniform2f(loc.view, box.width, box.height);
+      gl.uniform3fv(loc.accent, accentColor());
+      gl.uniform1f(loc.border, BORDER);
+      paneRadius = parseFloat(getComputedStyle(container).getPropertyValue("--radius")) || 20;
+      paneSize = [image.width / dpr, image.height / dpr];
+      fresh = true;
+      anchor = page;
+      phase = page ? "peel" : "held";
+      phaseTime = 0;
+      canvas.classList.remove("fading");
+      canvas.classList.add("show");
+      return true;
+    },
+
+    // Press the sheet down onto the page at `page` (its pose in its new slot).
+    // Waits for a peel that's still running to finish first.
+    stick(page) {
+      if (phase !== "held") return false;
+      anchor = page;
+      phase = "stick";
+      phaseTime = 0;
+      return true;
+    },
+
+    get phase() {
+      return phase;
+    },
+
+    // How far the peel has got (0..1); 1 once it's done or when there was none.
+    get peeled() {
+      return phase === "peel" ? Math.min(1, phaseTime / PEEL_TIME) : 1;
+    },
+
+    // Advance by dt seconds toward `pose` and draw.
+    frame(pose, dt) {
+      if (!gl) return;
+      phaseTime += dt;
+      if (phase === "peel" && phaseTime >= PEEL_TIME) {
+        phase = "held";
+        anchor = null;
+      } else if (phase === "stick" && phaseTime >= LAND_TIME) {
+        phase = "done";
+      }
+      const steps = Math.ceil(dt / (1 / 240));
+      for (let i = 0; i < steps; i++) stepBones(pose, dt / steps);
+      buildVertices(pose);
+
+      // The fluttering edges cast a little shadow too.
+      const lift = overallLift() + (phase === "stick" ? 0.3 * hop(phaseTime - STICK_TIME * 0.7) : 0);
+      canvas.style.filter =
+        `drop-shadow(0 ${2 + 22 * lift}px ${4 + 30 * lift}px rgba(0, 0, 0, ${0.16 + 0.22 * lift}))`;
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, positions);
+      gl.bindBuffer(gl.ARRAY_BUFFER, lightBuffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights);
+      gl.uniform2f(loc.size, pose.w, pose.h);
+      // Full size, the corners match the live panel's exactly (so the snapshot's own
+      // corners never show); shrunk, they stay a little rounder.
+      const scale = Math.min(pose.w / paneSize[0], pose.h / paneSize[1]);
+      gl.uniform1f(loc.radius, Math.max(RADIUS, paneRadius * scale));
+      // The outline marks the held sheet: it comes with the peel and goes with the
+      // press, so it isn't there to trace the landing's flutter or dissolve at the end.
+      gl.uniform1f(loc.ring, overallLift());
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
+    },
+
+    // True once the sheet has stuck back down.
+    settled() {
+      return phase === "done";
+    },
+
+    // Fade the sheet out over the live panel that has just reappeared under it.
+    end() {
+      if (!canvas) return;
+      canvas.classList.add("fading");
+      canvas.classList.remove("show");
+    },
+  };
+})();
