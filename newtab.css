@@ -667,11 +667,14 @@ dialog h2 {
   font-size: 13px;
 }
 
+/* A footer across the full width of the glass, its keys lined up with the row icons. */
 .go-hint {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 8px 4px 2px;
+  margin: 8px -8px -8px;
+  padding: 10px 18px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   color: rgba(255, 255, 255, 0.55);
   font-size: 12px;
 }
