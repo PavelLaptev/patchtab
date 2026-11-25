@@ -6,6 +6,7 @@
   <title>New Tab</title>
   <script src="redirect.js"></script>
   <link rel="stylesheet" href="newtab.css">
+  <link rel="stylesheet" href="settings.css">
 </head>
 <body>
   <main id="split" aria-label="Panels"></main>
@@ -28,6 +29,7 @@
               <button type="button" data-action="close" data-tip="Close" aria-label="Close panel"><img src="icons/cross.svg" alt=""></button>
             </div>
             <img class="bar-divider" src="icons/divider.svg" alt="">
+            <button type="button" data-action="settings" data-tip="Settings" aria-label="Settings"><img src="icons/settings.svg" alt=""></button>
           </div>
         </div>
         <button type="button" class="toggle" data-action="toggle-bar" data-tip="Controls" aria-label="Show controls" aria-expanded="false">
@@ -37,24 +39,35 @@
     </section>
   </template>
 
-  <dialog id="editor" aria-labelledby="editor-title">
-    <h2 id="editor-title">Panel 1</h2>
-    <input id="url-input" type="text" inputmode="url" placeholder="example.com" autocomplete="off" spellcheck="false">
-    <p id="url-error" class="error" hidden>Enter a web address, like example.com</p>
-    <div class="actions">
-      <button type="button" id="clear-btn" class="ghost">Clear</button>
+  <dialog id="editor" class="glass" aria-labelledby="editor-title">
+    <h2 id="editor-title" class="visually-hidden">Panel 1</h2>
+    <input id="url-input" type="text" inputmode="url" role="combobox" aria-controls="url-list" aria-autocomplete="list" aria-expanded="false" placeholder="Type a web address" autocomplete="off" spellcheck="false" autocapitalize="off" aria-labelledby="editor-title" aria-describedby="url-error">
+    <ul id="url-list" class="suggest-list" role="listbox" aria-label="Suggestions" hidden></ul>
+    <div class="glass-foot">
+      <p id="url-error" class="error" hidden>Enter a web address, like example.com</p>
+      <p class="go-hint editor-hint" aria-hidden="true"><kbd>↵</kbd> save <kbd>esc</kbd> cancel <span class="go-choose"><kbd>↑↓</kbd> choose</span></p>
       <span class="spacer"></span>
-      <button type="button" id="cancel-btn">Cancel</button>
-      <button type="button" id="save-btn" class="primary">Save</button>
+      <button type="button" id="clear-btn" class="glass-btn">Remove site</button>
+      <button type="button" id="save-btn" class="glass-btn primary">Save</button>
+    </div>
+  </dialog>
+
+  <dialog id="settings-dialog" class="glass" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <div id="settings-list"></div>
+    <div class="glass-foot">
+      <span class="spacer"></span>
+      <button type="button" id="settings-done" class="glass-btn primary" autofocus>Done</button>
     </div>
   </dialog>
 
   <form id="go" role="search" autocomplete="off">
     <input id="go-input" type="text" role="combobox" aria-controls="go-list" aria-autocomplete="list" aria-expanded="false" aria-label="Search or type a web address" placeholder="Search or type a web address" spellcheck="false" autocapitalize="off">
-    <ul id="go-list" role="listbox" aria-label="Suggestions" hidden></ul>
-    <p class="go-hint" aria-hidden="true"><kbd>↵</kbd> go <kbd>⌘↵</kbd> new tab <kbd>esc</kbd> close <kbd>↑↓</kbd> choose</p>
+    <ul id="go-list" class="suggest-list" role="listbox" aria-label="Suggestions" hidden></ul>
+    <p class="go-hint" aria-hidden="true"><kbd>↵</kbd> go <kbd>⌘↵</kbd> new tab <kbd>esc</kbd> close <span class="go-choose"><kbd>↑↓</kbd> choose</span></p>
   </form>
 
+  <script src="settings.js"></script>
   <script src="mesh.js"></script>
   <script src="newtab.js"></script>
   <script src="dev-reload.js"></script>

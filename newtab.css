@@ -1,4 +1,6 @@
 :root {
+  /* A springy ease (damped spring, about 20% overshoot) for things that pop in. */
+  --spring: linear(0, 0.068, 0.235, 0.451, 0.672, 0.87, 1.026, 1.132, 1.189, 1.205, 1.19, 1.155, 1.111, 1.065, 1.025, 0.994, 0.972, 0.961, 0.958, 0.961, 0.968, 0.978, 0.987, 0.995, 1.002, 1.006, 1.008, 1.009, 1.008, 1.006, 1);
   --bg: #ffffff;
   --panel: #d9d9d9;
   --text: #111111;
@@ -7,6 +9,8 @@
   --accent-text: #ffffff;
   --dialog-bg: #ffffff;
   --field: #f2f2f2;
+  --field-strong: #dcdcdc;
+  --line: rgba(0, 0, 0, 0.08);
   --handle: rgba(0, 0, 0, 0.18);
   --radius: 20px;
   color-scheme: light dark;
@@ -22,6 +26,8 @@
     --accent-text: #111111;
     --dialog-bg: #1c1c1c;
     --field: #2a2a2a;
+    --field-strong: #3a3a3a;
+    --line: rgba(255, 255, 255, 0.08);
     --handle: rgba(255, 255, 255, 0.25);
   }
 }
@@ -184,12 +190,10 @@ body.swapping .bar { transition: none; }
    on the hub while the toolbar grows under it. Hiding it instead would hand the
    pointer to the site for a moment, which folded the toolbar and unfolded it again. */
 .pane.revealed .reveal { height: 44px; }
-.pane.is-empty .reveal { display: none; }
 
 .pane.revealed .bar,
 .bar:has(:focus-visible),
-.bar.open,
-.pane.is-empty .bar {
+.bar.open {
   opacity: 1;
   transform: none;
   border-radius: 14px;
@@ -198,21 +202,10 @@ body.swapping .bar { transition: none; }
 }
 .pane.revealed .bar > *,
 .bar:has(:focus-visible) > *,
-.bar.open > *,
-.pane.is-empty .bar > * {
+.bar.open > * {
   opacity: 1;
   transition: opacity 0.2s ease 0.1s;
 }
-
-/* Empty panels show the controls all the time, a bit quieter. */
-.pane.is-empty .bar {
-  opacity: 0.6;
-  transform: none;
-  pointer-events: auto;
-}
-.pane.is-empty .bar:hover,
-.pane.is-empty .bar:focus-within,
-.pane.is-empty .bar.open { opacity: 1; }
 
 .bar-group {
   display: flex;
@@ -284,7 +277,9 @@ body.swapping .bar { transition: none; }
 .bar button.host {
   display: block;
   max-width: 180px;
-  padding: 3px 6px;
+  /* 1px higher than centred: a site name is mostly lowercase, whose middle sits
+     below the line's, so a centred box puts the letters under the icons' middle. */
+  padding: 2px 6px 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -514,27 +509,6 @@ dialog h2 {
   font-weight: 600;
 }
 
-#url-input {
-  width: 100%;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: var(--field);
-  color: var(--text);
-  font: inherit;
-  outline: none;
-}
-
-#url-input:focus { border-color: var(--accent); }
-#url-input[aria-invalid="true"] { border-color: #d33; }
-
-.error {
-  margin: 6px 0 0;
-  color: #d33;
-  font-size: 12px;
-}
-
 .actions {
   display: flex;
   align-items: center;
@@ -582,17 +556,21 @@ dialog h2 {
   color: #fff;
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, -6px) scale(0.98);
-  transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+  transform: translate(-50%, 18px) scale(0.9);
+  /* Closing is quick and plain. */
+  transition: opacity 0.12s ease, transform 0.16s ease-in;
 }
 
+/* Opening pops in like a bubble: it rises and grows a little past its place and size, then settles. */
 #go.open {
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, 0) scale(1);
+  transition: opacity 0.12s ease, transform 0.4s var(--spring);
 }
 
-#go-input {
+#go-input,
+#url-input {
   width: 100%;
   height: 44px;
   padding: 0 12px;
@@ -604,19 +582,20 @@ dialog h2 {
   font: 16px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   outline: none;
 }
-#go-input::placeholder { color: rgba(255, 255, 255, 0.45); }
+#go-input::placeholder,
+#url-input::placeholder { color: rgba(255, 255, 255, 0.45); }
 
 /* Suggestions: what Enter does with the text, then matching visited/bookmarked pages. */
-#go-list {
+.suggest-list {
   display: grid;
   gap: 2px;
   margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
-#go-list[hidden] { display: none; }
+.suggest-list[hidden] { display: none; }
 
-#go-list li {
+.suggest-list li {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -626,7 +605,7 @@ dialog h2 {
   border-radius: 9px;
   cursor: pointer;
 }
-#go-list li[aria-selected="true"] { background: rgba(255, 255, 255, 0.1); }
+.suggest-list li[aria-selected="true"] { background: rgba(255, 255, 255, 0.1); }
 
 .go-icon {
   flex: none;
@@ -688,7 +667,95 @@ dialog h2 {
 }
 
 .go-hint kbd:not(:first-child) { margin-left: 8px; }
+.go-choose { display: contents; }
+.go-choose kbd { margin-left: 8px; }
+
+/* Settings (settings.js): no suggestions, no ↑↓ hint; hints off, no hint row. */
+body.no-suggestions .go-choose,
+body.no-go-hints .go-hint { display: none; }
+
+/* The settings list (settings.css) on dark glass: its tokens, in light mode and dark. */
+#settings-dialog {
+  --text: rgba(255, 255, 255, 0.92);
+  --muted: rgba(255, 255, 255, 0.5);
+  --line: rgba(255, 255, 255, 0.08);
+  --field: rgba(255, 255, 255, 0.08);
+  --field-strong: rgba(255, 255, 255, 0.18);
+  --accent: #fff;
+  --accent-text: #111;
+  width: min(460px, calc(100vw - 32px));
+}
+#settings-dialog h2 {
+  margin: 0;
+  padding: 8px 10px 2px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+#settings-dialog .settings { padding: 0 10px; }
+#settings-dialog .glass-foot { margin-top: 4px; }
+
+/* ---------- Change site ----------
+   The same dark glass field as type-to-go, opened from a panel's site name. */
+
+/* Change site and Settings: the same dark glass as type-to-go. */
+dialog.glass {
+  width: min(560px, calc(100vw - 32px));
+  margin: 14vh auto auto;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(28, 28, 28, 0.72);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 24px 70px rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+dialog.glass::backdrop { background: rgba(0, 0, 0, 0.12); backdrop-filter: none; }
+
+#url-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px rgba(255, 110, 100, 0.8); }
+
+/* Hints on the left, buttons on the right; a footer like type-to-go's. */
+.glass-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px -8px -8px;
+  padding: 8px 8px 8px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-foot .go-hint { margin: 0; padding: 0; border: 0; }
+.glass-foot .spacer { flex: 1; }
+.glass-foot .error { margin: 0; color: #ff8a80; font-size: 12px; }
+.glass-foot:has(.error:not([hidden])) .go-hint { display: none; }
+
+.glass-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 13px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.glass-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.glass-btn.primary { background: #fff; color: #111; }
+.glass-btn.primary:hover { background: rgba(255, 255, 255, 0.85); }
+.glass-btn:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.glass-btn[hidden] { display: none; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  #go { transition: none; }
+  #go, #go.open { transition: none; }
 }

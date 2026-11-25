@@ -364,6 +364,9 @@ split.addEventListener("click", (event) => {
     case "close":
       closePane(id);
       break;
+    case "settings":
+      openSettings();
+      break;
   }
 });
 
@@ -521,12 +524,19 @@ split.addEventListener("pointerout", (event) => {
 
 // ---------- Editor dialog ----------
 
+// Change site: the same dark glass field as type-to-go, with the same suggestions.
+const urlList = document.getElementById("url-list");
+const clearBtn = document.getElementById("clear-btn");
+
 function openEditor(id) {
   editingId = id;
   const index = leaves(tree).findIndex((l) => l.id === id);
-  editorTitle.textContent = `Panel ${index + 1}`;
-  urlInput.value = find(id).node.url;
+  editorTitle.textContent = `Site for panel ${index + 1}`;
+  const url = find(id).node.url;
+  urlInput.value = url;
+  clearBtn.hidden = !url;
   setError(false);
+  editorSuggest.clear();
   editor.showModal();
   urlInput.select();
 }
@@ -546,24 +556,38 @@ function commitUrl(value) {
   editor.close();
 }
 
-document.getElementById("save-btn").addEventListener("click", () => {
-  const url = normalizeUrl(urlInput.value);
+function saveEditor() {
+  const url = editorSuggest.chosen()?.url ?? normalizeUrl(urlInput.value);
   if (url === null) return setError(true);
   commitUrl(url);
+}
+
+document.getElementById("save-btn").addEventListener("click", saveEditor);
+clearBtn.addEventListener("click", () => commitUrl(""));
+
+urlInput.addEventListener("input", () => {
+  setError(false);
+  editorSuggest.update();
 });
-
-document.getElementById("clear-btn").addEventListener("click", () => commitUrl(""));
-document.getElementById("cancel-btn").addEventListener("click", () => editor.close());
-
-urlInput.addEventListener("input", () => setError(false));
 urlInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") document.getElementById("save-btn").click();
+  if (editorSuggest.arrows(event)) return;
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    saveEditor();
+  }
 });
+editor.addEventListener("close", () => editorSuggest.clear());
 
-// Clicking the backdrop closes the dialog.
-editor.addEventListener("click", (event) => {
-  if (event.target === editor) editor.close();
-});
+// A click on the backdrop (outside the dialog's own box) closes a dialog.
+function closeOnBackdrop(dialog) {
+  dialog.addEventListener("click", (event) => {
+    if (event.detail === 0) return; // a click from the keyboard
+    const r = dialog.getBoundingClientRect();
+    const inside = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+    if (!inside) dialog.close();
+  });
+}
+closeOnBackdrop(editor);
 
 // ---------- Drag to move ----------
 // Grab a tile by its grip: it shrinks to a small live thumbnail under the cursor and a
@@ -979,7 +1003,7 @@ split.addEventListener("pointerdown", (event) => {
   drag = current;
   // The panel is picked up once its picture is ready (a few frames), so the sheet
   // always peels off from the panel's slot.
-  snapshotPane(pane)
+  (Settings.get().peel ? snapshotPane(pane) : Promise.resolve(null))
     .catch(() => null)
     .then((image) => {
       if (drag !== current) return image?.close(); // let go before it was ready
@@ -1017,7 +1041,7 @@ split.addEventListener("lostpointercapture", () => endDrag(false));
 // Escape cancels a drag, folds an open toolbar, or restores a maximized panel
 // (when focus is on the hub, not inside a site).
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || editor.open) return;
+  if (event.key !== "Escape" || editor.open || settingsDialog.open) return;
   if (drag) return endDrag(false);
   if (split.querySelector(".bar.open")) return foldAllBars();
   if (maxId) {
@@ -1056,7 +1080,7 @@ function setGoOpen(open) {
 function clearGo() {
   goInput.value = "";
   setGoOpen(false);
-  showSuggestions([]);
+  goSuggest.clear();
 }
 
 // What the text means: { url } to open, or { search } to look up.
@@ -1088,13 +1112,11 @@ async function go(target, newTab) {
 }
 
 // ---- Suggestions ----
-// The first row is what Enter does with the text as typed (search, or go to the
-// address); below it, matching pages from history and bookmarks, best first.
+// Under a field, matching pages from history and bookmarks, best first. The site
+// editor uses the same list. In type-to-go the first row is what Enter does with
+// the text as typed (search, or go to the address).
 
 const MAX_SUGGESTIONS = 7;
-let suggestions = []; // { target, title, detail, icon: "search" | url }
-let chosen = 0;
-let suggestRun = 0; // drops answers to older text
 
 const favicon = (url) =>
   globalThis.chrome?.runtime?.getURL
@@ -1102,14 +1124,6 @@ const favicon = (url) =>
     : "";
 
 const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
-
-function typedRow(text) {
-  const target = goTarget(text);
-  if (!target) return null;
-  return target.search
-    ? { target, title: text, detail: "Search", icon: "search" }
-    : { target, title: shortUrl(target.url), detail: "Open", icon: target.url };
-}
 
 // Visited and bookmarked pages whose address or title has every word typed.
 async function findPages(text) {
@@ -1145,101 +1159,144 @@ async function findPages(text) {
     .sort((a, b) => b.score - a.score);
 }
 
-async function suggest() {
-  const text = goInput.value.trim();
-  const run = ++suggestRun;
-  const typed = text ? typedRow(text) : null;
-  if (!typed) return showSuggestions([]);
-  showSuggestions([typed], true); // right away; pages follow
-  const pages = await findPages(text).catch(() => []);
-  if (run !== suggestRun) return;
-  const rows = [typed];
-  for (const page of pages) {
-    if (rows.length >= MAX_SUGGESTIONS) break;
-    if (page.url === typed.target.url) continue;
-    rows.push({ target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url });
+// Suggestions for `input`, shown in `list`. `typed(text)` gives the row for the text
+// itself (or null); `pick(target, event)` runs when a row is clicked.
+// Rows: { target: { url } | { search }, title, detail, icon: "search" | url }.
+function suggester({ input, list, typed, pick }) {
+  let rows = [];
+  let chosen = 0;
+  let run = 0; // drops answers to older text
+
+  async function update() {
+    const text = input.value.trim();
+    const current = ++run;
+    if (!text || !Settings.get().suggestions) return show([]); // off: Enter still uses the text
+    const head = typed(text);
+    const base = head ? [head] : [];
+    show(base, true); // right away; pages follow
+    const pages = await findPages(text).catch(() => []);
+    if (current !== run) return;
+    const next = [...base];
+    for (const page of pages) {
+      if (next.length >= MAX_SUGGESTIONS) break;
+      if (page.url === head?.target.url) continue;
+      next.push({ target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url });
+    }
+    show(next, true);
   }
-  showSuggestions(rows, true);
-}
 
-function showSuggestions(rows, keepChoice = false) {
-  const before = suggestions[chosen]?.target;
-  suggestions = rows;
-  // Keep the row you moved to if it's still there; otherwise the first.
-  const kept = keepChoice && before ? rows.findIndex((r) => r.target.url && r.target.url === before.url) : -1;
-  chosen = kept > 0 ? kept : 0;
-  goList.replaceChildren(
-    ...rows.map((row, i) => {
-      const li = document.createElement("li");
-      li.id = `go-option-${i}`;
-      li.setAttribute("role", "option");
-      li.dataset.index = i;
-      const icon = document.createElement(row.icon === "search" ? "span" : "img");
-      icon.className = `go-icon${row.icon === "search" ? " is-search" : ""}`;
-      if (row.icon !== "search") {
-        icon.alt = "";
-        icon.onerror = () => icon.classList.add("is-missing");
-        const src = favicon(row.icon);
-        if (src) icon.src = src;
-        else icon.classList.add("is-missing");
-      }
-      const title = document.createElement("span");
-      title.className = "go-title";
-      title.textContent = row.title;
-      const detail = document.createElement("span");
-      detail.className = "go-detail";
-      detail.textContent = row.detail;
-      li.append(icon, title, detail);
-      return li;
-    }),
-  );
-  goList.hidden = rows.length === 0;
-  goInput.setAttribute("aria-expanded", String(rows.length > 0));
-  markChosen();
-}
-
-function markChosen() {
-  for (const li of goList.children) li.setAttribute("aria-selected", String(+li.dataset.index === chosen));
-  if (suggestions.length) goInput.setAttribute("aria-activedescendant", `go-option-${chosen}`);
-  else goInput.removeAttribute("aria-activedescendant");
-}
-
-function choose(step) {
-  if (!suggestions.length) return;
-  chosen = (chosen + step + suggestions.length) % suggestions.length;
-  markChosen();
-}
-
-// Keep the field focused when a row is pressed (losing focus would close it).
-goList.addEventListener("pointerdown", (event) => event.preventDefault());
-goList.addEventListener("pointermove", (event) => {
-  const li = event.target.closest("li");
-  if (li && +li.dataset.index !== chosen) {
-    chosen = +li.dataset.index;
-    markChosen();
+  function show(next, keepChoice = false) {
+    const before = rows[chosen]?.target;
+    rows = next;
+    // Keep the row you moved to if it's still there; otherwise the first.
+    const kept = keepChoice && before ? rows.findIndex((r) => r.target.url && r.target.url === before.url) : -1;
+    chosen = kept > 0 ? kept : 0;
+    list.replaceChildren(
+      ...rows.map((row, i) => {
+        const li = document.createElement("li");
+        li.id = `${list.id}-${i}`;
+        li.setAttribute("role", "option");
+        li.dataset.index = i;
+        const icon = document.createElement(row.icon === "search" ? "span" : "img");
+        icon.className = `go-icon${row.icon === "search" ? " is-search" : ""}`;
+        if (row.icon !== "search") {
+          icon.alt = "";
+          icon.onerror = () => icon.classList.add("is-missing");
+          const src = favicon(row.icon);
+          if (src) icon.src = src;
+          else icon.classList.add("is-missing");
+        }
+        const title = document.createElement("span");
+        title.className = "go-title";
+        title.textContent = row.title;
+        const detail = document.createElement("span");
+        detail.className = "go-detail";
+        detail.textContent = row.detail;
+        li.append(icon, title, detail);
+        return li;
+      }),
+    );
+    list.hidden = rows.length === 0;
+    input.setAttribute("aria-expanded", String(rows.length > 0));
+    mark();
   }
+
+  function mark() {
+    for (const li of list.children) li.setAttribute("aria-selected", String(+li.dataset.index === chosen));
+    if (rows.length) input.setAttribute("aria-activedescendant", `${list.id}-${chosen}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
+
+  // Keep the field focused when a row is pressed.
+  list.addEventListener("pointerdown", (event) => event.preventDefault());
+  list.addEventListener("pointermove", (event) => {
+    const li = event.target.closest("li");
+    if (li && +li.dataset.index !== chosen) {
+      chosen = +li.dataset.index;
+      mark();
+    }
+  });
+  list.addEventListener("click", (event) => {
+    const li = event.target.closest("li");
+    if (li) pick(rows[+li.dataset.index].target, event);
+  });
+
+  return {
+    update,
+    clear() {
+      run++;
+      show([]);
+    },
+    chosen: () => rows[chosen]?.target,
+    // ↑↓ move through the rows; true if the key was used.
+    arrows(event) {
+      if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || !rows.length) return false;
+      event.preventDefault();
+      chosen = (chosen + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      mark();
+      return true;
+    },
+  };
+}
+
+const goSuggest = suggester({
+  input: goInput,
+  list: goList,
+  typed(text) {
+    const target = goTarget(text);
+    if (!target) return null;
+    return target.search
+      ? { target, title: text, detail: "Search", icon: "search" }
+      : { target, title: shortUrl(target.url), detail: "Open", icon: target.url };
+  },
+  pick(target, event) {
+    const newTab = isMac ? event.metaKey : event.ctrlKey;
+    go(target, newTab);
+    if (newTab) clearGo();
+  },
 });
-goList.addEventListener("click", (event) => {
-  const li = event.target.closest("li");
-  if (!li) return;
-  const newTab = isMac ? event.metaKey : event.ctrlKey;
-  go(suggestions[+li.dataset.index].target, newTab);
-  if (newTab) clearGo();
+
+const editorSuggest = suggester({
+  input: urlInput,
+  list: urlList,
+  typed(text) {
+    const url = normalizeUrl(text);
+    return url ? { target: { url }, title: shortUrl(url), detail: "Open", icon: url } : null;
+  },
+  pick: (target) => commitUrl(target.url),
 });
 
 goInput.addEventListener("input", () => {
   if (!goInput.value.trim()) goInput.value = ""; // a stray space doesn't open it
   setGoOpen(goInput.value !== "");
-  suggest();
+  goSuggest.update();
 });
 
 goInput.addEventListener("keydown", (event) => {
-  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestions.length) {
+  if (goSuggest.arrows(event)) return;
+  if (event.key === "Enter" && !event.isComposing) {
     event.preventDefault();
-    choose(event.key === "ArrowDown" ? 1 : -1);
-  } else if (event.key === "Enter" && !event.isComposing) {
-    event.preventDefault();
-    const target = suggestions[chosen]?.target ?? goTarget(goInput.value);
+    const target = goSuggest.chosen() ?? goTarget(goInput.value);
     if (!target) return;
     const newTab = isMac ? event.metaKey : event.ctrlKey;
     go(target, newTab);
@@ -1259,28 +1316,64 @@ const isTextField = (el) => !!el?.closest?.("input, textarea, select, [contented
 // A printable key on the hub moves focus to the field, and the key lands in it.
 document.addEventListener("keydown", (event) => {
   if (event.key.length !== 1 || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
-  if (editor.open || drag || isTextField(document.activeElement)) return;
+  if (editor.open || settingsDialog.open || drag || isTextField(document.activeElement)) return;
   // Space on a focused button presses it.
   if (event.key === " " && document.activeElement && document.activeElement !== document.body) return;
   goInput.focus({ preventScroll: true });
 });
 
 document.addEventListener("paste", (event) => {
-  if (editor.open || isTextField(document.activeElement)) return;
+  if (editor.open || settingsDialog.open || isTextField(document.activeElement)) return;
   const text = event.clipboardData?.getData("text")?.trim();
   if (!text) return;
   event.preventDefault();
   goInput.focus({ preventScroll: true });
   goInput.value = text;
   setGoOpen(true);
-  suggest();
+  goSuggest.update();
+});
+
+// ---------- Settings ----------
+// Opened from the toolbar's settings button; the same list is the extension's
+// options page (options.html). Changes apply at once, on every open new tab.
+
+const settingsDialog = document.getElementById("settings-dialog");
+
+function resetPanels() {
+  maxId = null;
+  tree = structuredClone(DEFAULT_TREE);
+  render();
+  save();
+}
+
+Settings.mount(document.getElementById("settings-list"), { onReset: resetPanels });
+Settings.onChange((v) => {
+  document.body.classList.toggle("no-suggestions", !v.suggestions);
+  document.body.classList.toggle("no-go-hints", !v.hints);
+});
+
+function openSettings() {
+  foldAllBars();
+  settingsDialog.showModal();
+}
+
+document.getElementById("settings-done").addEventListener("click", () => settingsDialog.close());
+closeOnBackdrop(settingsDialog);
+
+// Panels reset from the options page.
+globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+  if (area === "local" && STORAGE_KEY in changes && changes[STORAGE_KEY].newValue === undefined) {
+    maxId = null;
+    tree = structuredClone(DEFAULT_TREE);
+    render();
+  }
 });
 
 // ---------- Start ----------
 
 (async () => {
   if (globalThis.hubRedirecting) return; // redirect.js is moving this tab to ?hub
-  const [saved] = await Promise.all([load(), allowFraming()]);
+  const [saved] = await Promise.all([load(), allowFraming(), Settings.load()]);
   tree = saved;
   render();
   goInput.focus({ preventScroll: true }); // so typing right after ⌘T lands in the field

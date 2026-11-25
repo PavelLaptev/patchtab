@@ -5,7 +5,7 @@ A Chrome extension that turns the new tab page into a tiled hub of live websites
 - Start from a 3-panel layout (one large panel on the left, two stacked on the right)
 - Split any panel right or below, as many times as you like
 - Drag the gaps to resize; double-click a gap to even out both sides
-- A small handle shows in the middle of the top edge of the panel under the pointer. Rest the pointer on it and it unfolds in place into the toolbar (the site doesn't move), so the toolbar only covers the site when you ask for it: a drag grip and a menu button that unfolds change site, maximize, split below, split right and close
+- A small handle shows in the middle of the top edge of the panel under the pointer. Rest the pointer on it and it unfolds in place into the toolbar (the site doesn't move), so the toolbar only covers the site when you ask for it: a drag grip and a menu button that unfolds change site (the same field and suggestions as type-to-go), maximize, split below, split right, close and settings
 - Drag a panel by its grip handle. It peels off the page like a sticker, bends like stiff paper while you drag it, and presses back down from the grab point outward when you drop it, its edges fluttering down like paper (a WebGL mesh drawn from a snapshot of the panel; the live site comes back once it has stuck). Chrome won't let extensions take snapshots of `chrome://newtab`, so a new tab moves itself to the extension's own address (`chrome-extension://<id>/newtab.html?hub`). The address bar shows that address instead of being empty. A labeled highlight shows the result before you drop (no site reloads):
   - centre of another panel → **Swap**
   - edge of another panel → **Move here** (takes that half)
@@ -13,6 +13,7 @@ A Chrome extension that turns the new tab page into a tiled hub of live websites
   - Esc, or dropping it back on its own spot, cancels
 - Start typing anywhere on the hub (right after ⌘T works too) to search or go to a site: Enter opens it in this tab, ⌘Enter (Ctrl+Enter) in a new tab, Esc closes. Pasting works the same way. Words go to your default search engine. Sites you've visited or bookmarked that match show under the field (↑↓ to choose); they're read from Chrome on your computer, nothing is sent anywhere
 - Scrollbars are hidden inside panels (scrolling still works)
+- Settings: the sliders button in a panel's unfolded toolbar, or **Extension options** in `chrome://extensions` (or right-click the extension's icon → **Options**). Turn off suggestions, the sticker peel or the keyboard hints, or reset the panels. Changes apply to every open new tab at once
 - Layout and sites are saved between tabs and browser restarts
 
 Most sites refuse to load inside another page (`X-Frame-Options` / CSP `frame-ancestors`).
@@ -32,7 +33,7 @@ When loaded unpacked, `dev-reload.js` watches the extension's files and hot relo
 | File changed | Result |
 | --- | --- |
 | `newtab.css` | Styles swap in place; panels stay loaded |
-| `newtab.html`, `newtab.js`, `mesh.js`, `redirect.js` | The page reloads |
+| `newtab.html`, `newtab.js`, `mesh.js`, `redirect.js`, `settings.js`, `settings.css` | The page reloads |
 | `manifest.json`, `background.js` | The extension reloads |
 
 Remove the `dev-reload.js` script tag from `newtab.html` to turn it off.
