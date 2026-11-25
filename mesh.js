@@ -15,7 +15,7 @@
 // curves instead of creasing. Once it has stuck, the live panel returns.
 
 const Mesh = (() => {
-  const SEGMENTS = 28; // grid quads per side
+  const SEGMENTS = 40; // grid quads per side (fine enough that shading doesn't show the triangles)
   const BONES = 6; // control points per side
   const K_NEAR = 1400; // spring stiffness right at the grab point
   const K_FAR = 320; // ... and at the far corner
@@ -68,6 +68,7 @@ const Mesh = (() => {
     uniform float u_radius;
     uniform float u_border;
     uniform float u_ring;
+    uniform vec4 u_crop; // xy: offset, zw: scale, into the snapshot
     varying vec2 v_uv;
     varying float v_light;
     void main() {
@@ -76,7 +77,7 @@ const Mesh = (() => {
       float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
       float alpha = clamp(0.5 - d, 0.0, 1.0);
       float ring = clamp(d + u_border + 0.5, 0.0, 1.0) * u_ring;
-      vec3 color = mix(texture2D(u_tex, v_uv).rgb, u_accent, ring);
+      vec3 color = mix(texture2D(u_tex, u_crop.xy + v_uv * u_crop.zw).rgb, u_accent, ring);
       float shade = v_light - 1.0;
       color = shade > 0.0 ? mix(color, vec3(1.0), shade) : color * (1.0 + shade);
       gl_FragColor = vec4(color * alpha, alpha);
@@ -93,6 +94,7 @@ const Mesh = (() => {
   const positions = new Float32Array(COUNT * 2);
   const lights = new Float32Array(COUNT);
   const heights = new Float32Array(COUNT);
+  const blurred = new Float32Array(COUNT); // scratch for smoothing the light
 
   // Bones: current position, velocity and rigid target, in hub pixels.
   const bones = Array.from({ length: BONES * BONES }, () => ({ x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0 }));
@@ -135,6 +137,7 @@ const Mesh = (() => {
       radius: gl.getUniformLocation(program, "u_radius"),
       border: gl.getUniformLocation(program, "u_border"),
       ring: gl.getUniformLocation(program, "u_ring"),
+      crop: gl.getUniformLocation(program, "u_crop"),
     };
 
     // Static grid: texture coordinates and triangle indices.
@@ -275,7 +278,10 @@ const Mesh = (() => {
     // edges hop more or less as one instead of rippling.
     const arrival = (1 - Math.cbrt(1 - reached)) * STICK_TIME * 0.7;
     // Only the edges (the middle is held down), about the same all the way round.
-    const border = smoothstep(0.22, 0.5, Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5)));
+    // Distance from the middle as a rounded square (a 4-norm): a plain max() would
+    // have a sharp ridge along the diagonals, which shows as a crease in the shading.
+    const ring = Math.hypot((u - 0.5) ** 2, (v - 0.5) ** 2) ** 0.5;
+    const border = smoothstep(0.12, 0.52, ring);
     const edge = border * (0.75 + 0.25 * (d / reach));
     return FLUTTER * edge * hop(phaseTime - arrival);
   }
@@ -349,10 +355,11 @@ const Mesh = (() => {
           y = ay + (y - ay) * lift;
         }
 
-        // Raised parts (lifted, or curling up where they trail) look bigger.
         // Raised parts (lifted, or curling up where they trail) look bigger, seen from
-        // above the cursor.
-        const raised = lift * (LIFT + Math.min(MAX_CURL, Math.hypot(ox, oy) * CURL));
+        // above the cursor. The curl eases into its limit (tanh) instead of hitting it,
+        // which would leave a hard crease in the shading where it tops out.
+        const curl = MAX_CURL * Math.tanh((Math.hypot(ox, oy) * CURL) / MAX_CURL);
+        const raised = lift * (LIFT + curl);
         const grow = PERSPECTIVE / (PERSPECTIVE - raised);
         x = pose.px + (x - pose.px) * grow;
         y = pose.py + (y - pose.py) * grow;
@@ -379,15 +386,37 @@ const Mesh = (() => {
     const h = (i, j) => heights[Math.min(SEGMENTS, Math.max(0, j)) * (SEGMENTS + 1) + Math.min(SEGMENTS, Math.max(0, i))];
     for (let j = 0; j <= SEGMENTS; j++) {
       for (let i = 0; i <= SEGMENTS; i++) {
-        const su = ((h(i + 1, j) - h(i - 1, j)) / dx) * 1.6;
-        const sv = ((h(i, j + 1) - h(i, j - 1)) / dy) * 1.6;
+        const su = ((h(i + 1, j) - h(i - 1, j)) / dx) * 1.3;
+        const sv = ((h(i, j + 1) - h(i, j - 1)) / dy) * 1.3;
         const gx = su * c - sv * s; // slope in screen axes
         const gy = su * s + sv * c;
         const len = Math.hypot(gx, gy, 1);
         const light = (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / len / LIGHT[2];
-        lights[j * (SEGMENTS + 1) + i] = Math.min(1.22, Math.max(0.72, light));
+        lights[j * (SEGMENTS + 1) + i] = softLimit(light, 0.76, 1.18);
       }
     }
+    // Soften it a little more, so light and shade blend like on paper, without lines
+    // along the grid's triangles.
+    smooth(lights);
+    smooth(lights);
+  }
+
+  // Brightness eases into its limits instead of being cut off at them (a cut-off
+  // shows as a hard edge where it starts).
+  function softLimit(x, lo, hi) {
+    return x > 1 ? 1 + (hi - 1) * Math.tanh((x - 1) / (hi - 1)) : 1 - (1 - lo) * Math.tanh((1 - x) / (1 - lo));
+  }
+
+  // One 1-2-1 blur pass over the grid, across and then down.
+  function smooth(values) {
+    const n = SEGMENTS + 1;
+    const at = (src, i, j) => src[Math.min(SEGMENTS, Math.max(0, j)) * n + Math.min(SEGMENTS, Math.max(0, i))];
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++)
+        blurred[j * n + i] = (at(values, i - 1, j) + 2 * at(values, i, j) + at(values, i + 1, j)) / 4;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++)
+        values[j * n + i] = (at(blurred, i, j - 1) + 2 * at(blurred, i, j) + at(blurred, i, j + 1)) / 4;
   }
 
   return {
@@ -465,6 +494,13 @@ const Mesh = (() => {
       gl.bindBuffer(gl.ARRAY_BUFFER, lightBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights);
       gl.uniform2f(loc.size, pose.w, pose.h);
+      // Landing in a slot of another shape: fill it with the snapshot (like CSS
+      // object-fit: cover, kept to the top) instead of stretching it to fit.
+      const sheet = pose.w / pose.h;
+      const shot = paneSize[0] / paneSize[1];
+      const cropW = Math.min(1, sheet / shot);
+      const cropH = Math.min(1, shot / sheet);
+      gl.uniform4f(loc.crop, (1 - cropW) / 2, 0, cropW, cropH);
       // Full size, the corners match the live panel's exactly (so the snapshot's own
       // corners never show); shrunk, they stay a little rounder.
       const scale = Math.min(pose.w / paneSize[0], pose.h / paneSize[1]);
