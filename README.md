@@ -11,7 +11,7 @@ A Chrome extension that turns the new tab page into a tiled hub of live websites
   - edge of another panel → **Move here** (takes that half)
   - outer edge of the hub → **Move here** (full-height column or full-width row)
   - Esc, or dropping it back on its own spot, cancels
-- Start typing anywhere on the hub (right after ⌘T works too) to search or go to a site: Enter opens it in this tab, ⌘Enter (Ctrl+Enter) in a new tab, Esc closes. Pasting works the same way. Words go to your default search engine
+- Start typing anywhere on the hub (right after ⌘T works too) to search or go to a site: Enter opens it in this tab, ⌘Enter (Ctrl+Enter) in a new tab, Esc closes. Pasting works the same way. Words go to your default search engine. Sites you've visited or bookmarked that match show under the field (↑↓ to choose); they're read from Chrome on your computer, nothing is sent anywhere
 - Scrollbars are hidden inside panels (scrolling still works)
 - Layout and sites are saved between tabs and browser restarts
 

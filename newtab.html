@@ -50,8 +50,9 @@
   </dialog>
 
   <form id="go" role="search" autocomplete="off">
-    <input id="go-input" type="text" aria-label="Search or type a web address" placeholder="Search or type a web address" spellcheck="false" autocapitalize="off">
-    <p class="go-hint" aria-hidden="true"><kbd>↵</kbd> go <kbd>⌘↵</kbd> new tab <kbd>esc</kbd> close</p>
+    <input id="go-input" type="text" role="combobox" aria-controls="go-list" aria-autocomplete="list" aria-expanded="false" aria-label="Search or type a web address" placeholder="Search or type a web address" spellcheck="false" autocapitalize="off">
+    <ul id="go-list" role="listbox" aria-label="Suggestions" hidden></ul>
+    <p class="go-hint" aria-hidden="true"><kbd>↵</kbd> go <kbd>⌘↵</kbd> new tab <kbd>esc</kbd> close <kbd>↑↓</kbd> choose</p>
   </form>
 
   <script src="mesh.js"></script>

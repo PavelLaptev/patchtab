@@ -1040,9 +1040,12 @@ document.addEventListener("visibilitychange", () => {
 // (or pasting) opens a search / address field, focused from the start:
 //   Enter -> go there in this tab      ⌘/Ctrl+Enter -> in a new tab      Esc -> close
 // Words go to your default search engine; anything that looks like an address opens.
+// Under the field, sites you've visited or bookmarked that match what you type are
+// suggested (↑↓ to choose), like Chrome's address bar. It all stays on this computer.
 
 const goForm = document.getElementById("go");
 const goInput = document.getElementById("go-input");
+const goList = document.getElementById("go-list");
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 if (!isMac) goForm.querySelector(".go-hint kbd:nth-of-type(2)").textContent = "Ctrl+↵";
 
@@ -1053,6 +1056,7 @@ function setGoOpen(open) {
 function clearGo() {
   goInput.value = "";
   setGoOpen(false);
+  showSuggestions([]);
 }
 
 // What the text means: { url } to open, or { search } to look up.
@@ -1083,15 +1087,159 @@ async function go(target, newTab) {
   location.href = target.url;
 }
 
+// ---- Suggestions ----
+// The first row is what Enter does with the text as typed (search, or go to the
+// address); below it, matching pages from history and bookmarks, best first.
+
+const MAX_SUGGESTIONS = 7;
+let suggestions = []; // { target, title, detail, icon: "search" | url }
+let chosen = 0;
+let suggestRun = 0; // drops answers to older text
+
+const favicon = (url) =>
+  globalThis.chrome?.runtime?.getURL
+    ? chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`)
+    : "";
+
+const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+
+function typedRow(text) {
+  const target = goTarget(text);
+  if (!target) return null;
+  return target.search
+    ? { target, title: text, detail: "Search", icon: "search" }
+    : { target, title: shortUrl(target.url), detail: "Open", icon: target.url };
+}
+
+// Visited and bookmarked pages whose address or title has every word typed.
+async function findPages(text) {
+  const api = globalThis.chrome;
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const [visits, marks] = await Promise.all([
+    api?.history?.search?.({ text, startTime: 0, maxResults: 80 }).catch(() => []) ?? [],
+    api?.bookmarks?.search?.(text).catch(() => []) ?? [],
+  ]);
+  const pages = new Map();
+  const add = (url, title, extra) => {
+    if (!url || !/^https?:/i.test(url)) return;
+    const page = pages.get(url) || { url, title: "", visits: 0, typed: 0, bookmarked: false };
+    page.title ||= title || "";
+    Object.assign(page, extra);
+    pages.set(url, page);
+  };
+  for (const v of visits) add(v.url, v.title, { visits: v.visitCount || 0, typed: v.typedCount || 0 });
+  for (const b of marks) add(b.url, b.title, { bookmarked: true });
+
+  const first = words[0];
+  return [...pages.values()]
+    .filter((p) => words.every((w) => `${p.url} ${p.title}`.toLowerCase().includes(w)))
+    .map((p) => {
+      const host = new URL(p.url).hostname.replace(/^www\./, "");
+      let score = host.startsWith(first) ? 4 : host.includes(first) ? 2 : 0;
+      if (p.title.toLowerCase().includes(first)) score += 1.5;
+      score += Math.log2(1 + p.visits) * 0.6 + Math.min(p.typed, 10) * 0.4;
+      if (p.bookmarked) score += 2;
+      score -= p.url.length / 200; // home pages before deep links
+      return { ...p, score };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+async function suggest() {
+  const text = goInput.value.trim();
+  const run = ++suggestRun;
+  const typed = text ? typedRow(text) : null;
+  if (!typed) return showSuggestions([]);
+  showSuggestions([typed], true); // right away; pages follow
+  const pages = await findPages(text).catch(() => []);
+  if (run !== suggestRun) return;
+  const rows = [typed];
+  for (const page of pages) {
+    if (rows.length >= MAX_SUGGESTIONS) break;
+    if (page.url === typed.target.url) continue;
+    rows.push({ target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url });
+  }
+  showSuggestions(rows, true);
+}
+
+function showSuggestions(rows, keepChoice = false) {
+  const before = suggestions[chosen]?.target;
+  suggestions = rows;
+  // Keep the row you moved to if it's still there; otherwise the first.
+  const kept = keepChoice && before ? rows.findIndex((r) => r.target.url && r.target.url === before.url) : -1;
+  chosen = kept > 0 ? kept : 0;
+  goList.replaceChildren(
+    ...rows.map((row, i) => {
+      const li = document.createElement("li");
+      li.id = `go-option-${i}`;
+      li.setAttribute("role", "option");
+      li.dataset.index = i;
+      const icon = document.createElement(row.icon === "search" ? "span" : "img");
+      icon.className = `go-icon${row.icon === "search" ? " is-search" : ""}`;
+      if (row.icon !== "search") {
+        icon.alt = "";
+        icon.onerror = () => icon.classList.add("is-missing");
+        const src = favicon(row.icon);
+        if (src) icon.src = src;
+        else icon.classList.add("is-missing");
+      }
+      const title = document.createElement("span");
+      title.className = "go-title";
+      title.textContent = row.title;
+      const detail = document.createElement("span");
+      detail.className = "go-detail";
+      detail.textContent = row.detail;
+      li.append(icon, title, detail);
+      return li;
+    }),
+  );
+  goList.hidden = rows.length === 0;
+  goInput.setAttribute("aria-expanded", String(rows.length > 0));
+  markChosen();
+}
+
+function markChosen() {
+  for (const li of goList.children) li.setAttribute("aria-selected", String(+li.dataset.index === chosen));
+  if (suggestions.length) goInput.setAttribute("aria-activedescendant", `go-option-${chosen}`);
+  else goInput.removeAttribute("aria-activedescendant");
+}
+
+function choose(step) {
+  if (!suggestions.length) return;
+  chosen = (chosen + step + suggestions.length) % suggestions.length;
+  markChosen();
+}
+
+// Keep the field focused when a row is pressed (losing focus would close it).
+goList.addEventListener("pointerdown", (event) => event.preventDefault());
+goList.addEventListener("pointermove", (event) => {
+  const li = event.target.closest("li");
+  if (li && +li.dataset.index !== chosen) {
+    chosen = +li.dataset.index;
+    markChosen();
+  }
+});
+goList.addEventListener("click", (event) => {
+  const li = event.target.closest("li");
+  if (!li) return;
+  const newTab = isMac ? event.metaKey : event.ctrlKey;
+  go(suggestions[+li.dataset.index].target, newTab);
+  if (newTab) clearGo();
+});
+
 goInput.addEventListener("input", () => {
   if (!goInput.value.trim()) goInput.value = ""; // a stray space doesn't open it
   setGoOpen(goInput.value !== "");
+  suggest();
 });
 
 goInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.isComposing) {
+  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestions.length) {
     event.preventDefault();
-    const target = goTarget(goInput.value);
+    choose(event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    const target = suggestions[chosen]?.target ?? goTarget(goInput.value);
     if (!target) return;
     const newTab = isMac ? event.metaKey : event.ctrlKey;
     go(target, newTab);
@@ -1125,6 +1273,7 @@ document.addEventListener("paste", (event) => {
   goInput.focus({ preventScroll: true });
   goInput.value = text;
   setGoOpen(true);
+  suggest();
 });
 
 // ---------- Start ----------

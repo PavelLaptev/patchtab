@@ -17,6 +17,6 @@
       "run_at": "document_start"
     }
   ],
-  "permissions": ["storage", "declarativeNetRequest", "search"],
+  "permissions": ["storage", "declarativeNetRequest", "search", "history", "bookmarks", "favicon"],
   "host_permissions": ["<all_urls>"]
 }
