@@ -678,28 +678,18 @@ function showPreview(zone) {
 }
 
 // ---------- Wiggle ----------
-// The held tile hangs from the point you grabbed, like a jiggle bone (in the spirit
-// of wiggle.three.tools): it swings against the direction you move it, overshoots
-// and settles when you stop. A softer shear makes it bend like a sticker, and a
-// slight 3D tilt makes it flutter. Its size springs too, with a small bounce on
-// pickup and on drop. Each is a damped spring stepped every frame; the CSS slide to
-// the new slot on drop runs alongside. (A live site can't be mesh-deformed like the
-// Three.js version, so swing + shear + tilt stand in for the bend.)
+// The held sheet (mesh.js) hangs from the point you grabbed, like a jiggle bone (in
+// the spirit of wiggle.three.tools): it swings against the direction you move it,
+// overshoots and settles when you stop, and its size springs too. Each is a damped
+// spring stepped every frame; mesh.js bends the sheet on top of that. The live
+// panel never moves: it's hidden while the sheet stands in for it.
 
 const SPRINGS = {
   angle: { stiffness: 300, damping: 24 }, // swings and settles with one small overshoot
-  shearX: { stiffness: 180, damping: 9 }, // softer and later: the jelly part
-  shearY: { stiffness: 180, damping: 9 },
-  tiltX: { stiffness: 260, damping: 14 },
-  tiltY: { stiffness: 260, damping: 14 },
   scale: { stiffness: 1400, damping: 68 }, // snappy, no overshoot
 };
 const SWING_PER_SPEED = 0.011; // degrees of swing per px/s of cursor speed
-const SHEAR_PER_SPEED = 0.006;
-const TILT_PER_SPEED = 0.006;
 const MAX_SWING = 14; // degrees
-const MAX_SHEAR = 8;
-const MAX_TILT = 9;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 const clampTo = (max, v) => Math.max(-max, Math.min(max, v));
@@ -707,7 +697,7 @@ const easeOut01 = (t) => t * (2 - t);
 
 const wiggle = {
   pane: null, held: false, frame: 0, last: 0, targetScale: 1,
-  mesh: false, // drawing a bendable snapshot (mesh.js) instead of the live panel
+  mesh: false, // the sheet (mesh.js) is up and the live panel hidden
   pivot: { x: 0, y: 0, vx: 0, vy: 0 }, // grab point on the mesh, in hub pixels
   hub: { left: 0, top: 0 },
   value: {}, speed: {}, // per spring: current value and its velocity
@@ -757,12 +747,13 @@ function wiggleRelease() {
 // Grabbing a panel takes a screenshot of the tab (the only way to get pixels of
 // cross-origin sites) and crops it to the panel. While it's held and landing, that
 // snapshot is drawn as a soft mesh that bends (mesh.js) and the live panel is
-// hidden; it comes back once everything has settled. If the screenshot fails, the
-// live panel wiggles with CSS instead.
+// hidden; it comes back once everything has settled. Where a screenshot isn't
+// possible (refused, or the page isn't running as the extension), there's no sheet:
+// the panel stays put and moves to where you drop it.
 //
 // Chrome won't let an extension screenshot chrome://newtab, which is why
 // redirect.js moves the new tab page to the extension's own address. If a
-// screenshot is still refused, snapshots turn off and every drag uses the wiggle.
+// screenshot is still refused, snapshots turn off and drags go without the sheet.
 
 const PIVOT_SPRING = { stiffness: 260, damping: 24 }; // drop flight: lands with a small overshoot
 
@@ -784,7 +775,7 @@ async function probeSnapshot() {
 }
 
 async function snapshotPane(pane) {
-  if (reducedMotion.matches || !canSnapshot) return null;
+  if (!canSnapshot) return null;
   document.body.classList.add("capturing"); // keep the toolbar out of the picture
   try {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -800,7 +791,7 @@ async function snapshotPane(pane) {
     return crop;
   } catch (err) {
     if (isPermissionError(err)) canSnapshot = false;
-    else console.info("Split New Tab: no snapshot, using the live wiggle.", err);
+    else console.info("Split New Tab: no snapshot, moving the panel without the sheet.", err);
     return null;
   } finally {
     document.body.classList.remove("capturing");
@@ -815,10 +806,10 @@ function slotPose(slot) {
   };
 }
 
-// `peel`: the panel is still lying in its slot, so peel it off from there. When the
-// snapshot arrives late the live panel has already moved, so start out lifted.
+// `peel`: the panel is still lying in its slot, so peel it off from there
+// (a drag always waits for its picture, so it always does).
 function engageMesh(pane, image, peel) {
-  if (!wiggle.pane || wiggle.pane !== pane || wiggle.mesh) return;
+  if (!image || !wiggle.pane || wiggle.pane !== pane || wiggle.mesh) return;
   const slot = slots.get(pane.dataset.id);
   if (!Mesh.begin(split, image, peel && slot ? slotPose(slot) : null)) return;
   const box = split.getBoundingClientRect();
@@ -840,9 +831,6 @@ function wiggleFinish() {
     Mesh.end();
   }
   pane.classList.remove("wiggling");
-  pane.style.transform = "";
-  pane.style.transformOrigin = "";
-  pane.style.removeProperty("--drag-scale");
 }
 
 function spring({ stiffness, damping }, value, velocity, target, dt) {
@@ -876,12 +864,6 @@ function wiggleStep(now) {
   const lag = (w.vx * ry - w.vy * rx) / len;
   const target = {
     angle: clampTo(MAX_SWING, lag * SWING_PER_SPEED),
-    // The far side drags behind a bit more than the swing alone: a soft bend.
-    shearX: clampTo(MAX_SHEAR, -w.vx * Math.sign(ry || 1) * SHEAR_PER_SPEED),
-    shearY: clampTo(MAX_SHEAR, -w.vy * Math.sign(rx || 1) * SHEAR_PER_SPEED),
-    // The trailing edge lifts off the page as it moves.
-    tiltX: clampTo(MAX_TILT, -w.vy * TILT_PER_SPEED),
-    tiltY: clampTo(MAX_TILT, w.vx * TILT_PER_SPEED),
     // The shrink rides along with the peel (fast first, easing out), so it starts
     // at once and has no jump when the peel ends.
     scale: 1 + (w.targetScale - 1) * (w.mesh ? easeOut01(Mesh.peeled) : 1),
@@ -922,32 +904,13 @@ function wiggleStep(now) {
       angle: (v.angle * Math.PI) / 180,
     }, dt);
     meshAtRest = Mesh.settled();
-  } else {
-    w.pane.style.transform =
-      `perspective(1400px) scale(${v.scale}) rotateX(${v.tiltX}deg) rotateY(${v.tiltY}deg) ` +
-      `rotate(${v.angle}deg) skew(${v.shearX}deg, ${v.shearY}deg)`;
-    w.pane.style.setProperty("--drag-scale", v.scale);
   }
 
   // Once the sticker is down nothing else shows, so the mesh decides on its own.
-  const settled =
-    !w.held && meshAtRest &&
-    (w.mesh || Object.keys(SPRINGS).every((key) =>
-      key === "scale"
-        ? Math.abs(v.scale - 1) < 0.0005 && Math.abs(w.speed.scale) < 0.005
-        : Math.abs(v[key]) < 0.03 && Math.abs(w.speed[key]) < 0.3));
+  // (Without a picture or WebGL there's no sheet: the panel stays put and lands.)
+  const settled = !w.held && meshAtRest;
   if (settled) wiggleFinish();
   else w.frame = requestAnimationFrame(wiggleStep);
-}
-
-function followCursor(event) {
-  // The tile keeps its slot size and is scaled down around the grab point,
-  // so the point you grabbed stays under the cursor.
-  const pane = paneEls.get(drag.id);
-  const slot = slots.get(drag.id);
-  const box = split.getBoundingClientRect();
-  pane.style.left = `${event.clientX - box.left - drag.grabX * slot.w}px`;
-  pane.style.top = `${event.clientY - box.top - drag.grabY * slot.h}px`;
 }
 
 function startDrag() {
@@ -956,10 +919,10 @@ function startDrag() {
   const pane = paneEls.get(drag.id);
   const slot = slots.get(drag.id);
   const scale = Math.min(1, THUMB_W / slot.w, THUMB_H / slot.h);
-  pane.style.transformOrigin = `${drag.grabX * 100}% ${drag.grabY * 100}%`;
   pane.classList.add("drag-source");
   wiggleStart(pane, drag.startX, drag.startY, scale);
-  if (drag.image) engageMesh(pane, drag.image, true);
+  engageMesh(pane, drag.image, true);
+  wiggleMove(drag.lastX, drag.lastY);
   place(dragOrigin, slot.x, slot.y, slot.w, slot.h);
   dragOrigin.classList.add("show");
   document.body.classList.add("swapping");
@@ -1006,28 +969,37 @@ split.addEventListener("pointerdown", (event) => {
     startY: event.clientY,
     grabX: (event.clientX - rect.left) / rect.width,
     grabY: (event.clientY - rect.top) / rect.height,
+    lastX: event.clientX,
+    lastY: event.clientY,
     active: false,
+    moved: false, // past the click threshold, waiting for the picture
     zone: null,
     image: null,
   };
   drag = current;
-  snapshotPane(pane).then((image) => {
-    if (!image) return;
-    if (drag !== current) return image.close(); // let go before it was ready
-    current.image = image;
-    if (current.active) engageMesh(pane, image, false);
-  });
+  // The panel is picked up once its picture is ready (a few frames), so the sheet
+  // always peels off from the panel's slot.
+  snapshotPane(pane)
+    .catch(() => null)
+    .then((image) => {
+      if (drag !== current) return image?.close(); // let go before it was ready
+      current.image = image || false; // false: no picture, carry on without the sheet
+      if (current.moved && !current.active) startDrag();
+    });
 });
 
 split.addEventListener("pointermove", (event) => {
   if (!drag) return;
+  drag.lastX = event.clientX;
+  drag.lastY = event.clientY;
   if (!drag.active) {
     // Small threshold so a plain click on the handle doesn't start a drag.
     if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+    drag.moved = true;
+    if (drag.image === null) return; // picture not ready yet
     startDrag();
   }
 
-  followCursor(event);
   wiggleMove(event.clientX, event.clientY);
 
   const box = split.getBoundingClientRect();
