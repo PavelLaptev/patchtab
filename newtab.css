@@ -141,7 +141,7 @@ body {
    into the folded toolbar; the site doesn't move. */
 
 .bar {
-  --glass-tint: rgba(36, 36, 36, 0.34);
+  --glass-tint: rgba(30, 30, 30, 0.58); /* dark enough that white icons hold up over white sites */
   --glass-fill: rgba(255, 255, 255, 0.1); /* button hover: the component's hidden fill */
   --glass-ease: cubic-bezier(0.32, 0.72, 0, 1);
   position: absolute;
@@ -170,7 +170,8 @@ body {
     border-radius 0.34s var(--glass-ease),
     background-color 0.24s ease;
 }
-.bar > * { opacity: 0; transition: opacity 0.1s ease; }
+/* Every item but the unfolding section, whose own transition animates its width. */
+.bar > :not(.bar-more) { opacity: 0; transition: opacity 0.1s ease; }
 
 .pane:hover .bar { opacity: 1; } /* the handle */
 body.swapping .bar { transition: none; }
@@ -200,9 +201,9 @@ body.swapping .bar { transition: none; }
   background-color: var(--glass-tint);
   pointer-events: auto;
 }
-.pane.revealed .bar > *,
-.bar:has(:focus-visible) > *,
-.bar.open > * {
+.pane.revealed .bar > :not(.bar-more),
+.bar:has(:focus-visible) > :not(.bar-more),
+.bar.open > :not(.bar-more) {
   opacity: 1;
   transition: opacity 0.2s ease 0.1s;
 }
@@ -262,8 +263,7 @@ body.swapping .bar { transition: none; }
   transition: background-color 0.15s ease;
 }
 
-.bar button[hidden],
-.pane.is-empty .needs-url { display: none; }
+.bar button[hidden] { display: none; }
 
 .bar button:hover,
 .bar button:focus-visible,
@@ -279,13 +279,64 @@ body.swapping .bar { transition: none; }
   max-width: 180px;
   /* 1px higher than centred: a site name is mostly lowercase, whose middle sits
      below the line's, so a centred box puts the letters under the icons' middle. */
-  padding: 2px 6px 4px;
+  padding: 3px 6px 5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 16px/18px Inter, system-ui, -apple-system, sans-serif;
+  font: 400 14px/16px Inter, system-ui, -apple-system, sans-serif;
   color: rgba(255, 255, 255, 0.9);
 }
+
+/* "Add site" in an empty panel: dimmer than a site name. Each time the toolbar
+   unfolds, a soft light sweeps through the letters a couple of times, then it stays muted. */
+.pane.is-empty .bar button.host {
+  color: transparent;
+  background-image: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.5) 0 35%,
+    rgba(255, 255, 255, 1) 50%,
+    rgba(255, 255, 255, 0.5) 65% 100%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-position: 100% 0, 0 0;
+}
+.pane.is-empty .bar.open button.host {
+  animation: host-shimmer 2s ease-in-out 0.3s 2 backwards;
+}
+/* On hover it reads as clearly as a site name, on the usual hover fill. */
+.pane.is-empty .bar button.host:hover,
+.pane.is-empty .bar button.host:focus-visible {
+  color: rgba(255, 255, 255, 0.9);
+  background: var(--glass-fill);
+  animation: none;
+}
+@keyframes host-shimmer {
+  from { background-position: 100% 0, 0 0; }
+  to { background-position: 0 0, 0 0; }
+}
+
+/* Delete turns red on hover: a red tint behind a red bin, faded in over the white one. */
+.bar button.danger img { grid-area: 1 / 1; transition: opacity 0.15s ease; }
+.bar button.danger::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  background: #ff6b61;
+  -webkit-mask: url(icons/bin.svg) center / 16px 16px no-repeat;
+  mask: url(icons/bin.svg) center / 16px 16px no-repeat;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.bar button.danger:hover,
+.bar button.danger:focus-visible { background: rgba(255, 69, 58, 0.22); }
+.bar button.danger:hover::before,
+.bar button.danger:focus-visible::before { opacity: 1; }
+.bar button.danger:hover img,
+.bar button.danger:focus-visible img { opacity: 0; }
 
 /* Menu icon turns into the fold chevron. */
 .toggle img {
@@ -301,7 +352,8 @@ body.swapping .bar { transition: none; }
   content: attr(data-tip);
   position: absolute;
   top: calc(100% + 10px);
-  right: 0;
+  left: 50%;
+  translate: -50% 0; /* centred under its button */
   padding: 5px 8px;
   border-radius: 8px;
   background: rgba(30, 30, 30, 0.82);
@@ -316,8 +368,11 @@ body.swapping .bar { transition: none; }
   transition: opacity 0.12s 0.25s, transform 0.12s 0.25s;
 }
 
+/* Warm (a tip has just shown): the next one shows and the last one goes at once. */
+.bar.tips-warm [data-tip]::after { transition-delay: 0s; }
+
 .bar [data-tip]:hover::after,
-.bar [data-tip]:focus-visible::after {
+.bar:not(:hover) [data-tip]:focus-visible::after { /* a focused button's tip gives way to the hovered one */
   opacity: 1;
   transform: none;
 }
@@ -758,4 +813,5 @@ dialog.glass::backdrop { background: rgba(0, 0, 0, 0.12); backdrop-filter: none;
 
 @media (prefers-reduced-motion: reduce) {
   #go, #go.open { transition: none; }
+  .pane.is-empty .bar.open button.host { animation: none; }
 }

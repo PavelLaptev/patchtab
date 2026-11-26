@@ -172,7 +172,10 @@ function render() {
     frame.title = label;
     pane.querySelector(".num").textContent = i + 1;
     pane.classList.toggle("is-empty", !leaf.url);
-    pane.querySelector(".host").textContent = leaf.url ? new URL(leaf.url).host : "";
+    // With no site the same button reads "Add site" and opens the same dialog.
+    const host = pane.querySelector(".host");
+    host.textContent = leaf.url ? new URL(leaf.url).host : "Add site";
+    host.dataset.tip = leaf.url ? "Change site" : "Add a site";
 
     // Only touch src when it changed, so other panels don't reload.
     if (leaf.url && frame.dataset.src !== leaf.url) {
@@ -378,8 +381,13 @@ const FOLD_DELAY = 1400;
 
 function setBarOpen(bar, open) {
   clearTimeout(bar.foldTimer);
+  clearTimeout(bar.settleTimer);
   bar.classList.toggle("open", open);
-  if (!open) {
+  if (open) {
+    // Normally set when the unfold ends (transitionend below); this covers an unfold
+    // that had nothing to animate, so its tooltips are never left clipped.
+    bar.settleTimer = setTimeout(() => bar.classList.contains("open") && bar.classList.add("settled"), 500);
+  } else {
     bar.classList.remove("settled");
     hideSoon(bar.closest(".pane"));
   }
@@ -400,6 +408,34 @@ function sizeBar(bar) {
 // Keep an open toolbar fitted when its contents change (site name, narrow panel).
 const barContentObserver = new ResizeObserver((entries) => {
   for (const { target } of entries) sizeBar(target.closest(".bar"));
+});
+
+// ---------- Tooltips ----------
+// The first tooltip waits a moment (CSS delay). Once one has shown, the toolbar is
+// "warm" and moving to the next button shows its tip right away, like macOS. It cools
+// down shortly after the pointer leaves the buttons.
+
+const TIP_WARM_AFTER = 300; // the CSS delay plus the fade
+const TIP_COOL_AFTER = 500;
+
+split.addEventListener("pointerover", (event) => {
+  const tip = event.target.closest(".bar [data-tip]");
+  if (!tip) return;
+  const bar = tip.closest(".bar");
+  clearTimeout(bar.tipCoolTimer);
+  if (!bar.classList.contains("tips-warm")) {
+    clearTimeout(bar.tipWarmTimer);
+    bar.tipWarmTimer = setTimeout(() => bar.classList.add("tips-warm"), TIP_WARM_AFTER);
+  }
+});
+
+split.addEventListener("pointerout", (event) => {
+  const tip = event.target.closest(".bar [data-tip]");
+  if (!tip || tip.contains(event.relatedTarget)) return;
+  const bar = tip.closest(".bar");
+  clearTimeout(bar.tipWarmTimer);
+  clearTimeout(bar.tipCoolTimer);
+  bar.tipCoolTimer = setTimeout(() => bar.classList.remove("tips-warm"), TIP_COOL_AFTER);
 });
 
 // ---------- Handle ----------
@@ -1166,16 +1202,57 @@ function suggester({ input, list, typed, pick }) {
   let rows = [];
   let chosen = 0;
   let run = 0; // drops answers to older text
+  let typedText = ""; // what was typed, put back when you arrow back to its row
+  let head = null; // the row for the typed text itself
+  let inline = null; // the typed text completed to a site you've been to, e.g. eb|ay.de
+  let completes = true; // false right after a delete, so Backspace can drop the completion
+
+  input.addEventListener("beforeinput", (event) => {
+    completes = !event.inputType.startsWith("delete");
+  });
+
+  // Like Chrome's address bar: finish the typed text with the best match's site (or
+  // address, once a "/" is typed), the added part selected so typing replaces it.
+  function completion(text, pages) {
+    const caretAtEnd = input.selectionStart === text.length && input.selectionEnd === text.length;
+    if (!completes || /\s/.test(text) || input.value !== text || !caretAtEnd) return null;
+    const low = text.toLowerCase();
+    for (const page of pages) {
+      const url = new URL(page.url);
+      const whole = low.includes("/");
+      const candidate = whole ? shortUrl(page.url) : url.host.replace(/^www\./, "");
+      if (candidate.length > text.length && candidate.toLowerCase().startsWith(low)) {
+        return { text: text + candidate.slice(text.length), url: whole ? page.url : `${url.origin}/` };
+      }
+    }
+    return null;
+  }
+
+  function showInline() {
+    input.value = inline.text;
+    input.setSelectionRange(typedText.length, inline.text.length);
+  }
 
   async function update() {
-    const text = input.value.trim();
+    typedText = input.value;
+    const text = typedText.trim();
+    const allowInline = completes;
+    completes = true;
     const current = ++run;
+    head = null;
+    inline = null;
     if (!text || !Settings.get().suggestions) return show([]); // off: Enter still uses the text
-    const head = typed(text);
-    const base = head ? [head] : [];
+    head = typed(text);
+    let base = head ? [head] : [];
     show(base, true); // right away; pages follow
     const pages = await findPages(text).catch(() => []);
     if (current !== run) return;
+    inline = allowInline ? completion(text, pages) : null;
+    if (inline) {
+      head = { target: { url: inline.url }, title: inline.text, detail: "Open", icon: inline.url };
+      base = [head];
+      showInline();
+    }
     const next = [...base];
     for (const page of pages) {
       if (next.length >= MAX_SUGGESTIONS) break;
@@ -1248,12 +1325,20 @@ function suggester({ input, list, typed, pick }) {
       show([]);
     },
     chosen: () => rows[chosen]?.target,
-    // ↑↓ move through the rows; true if the key was used.
+    // ↑↓ move through the rows and put the row's address in the field (what you typed
+    // for its own row), like Chrome's address bar; true if the key was used.
     arrows(event) {
       if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || !rows.length) return false;
       event.preventDefault();
       chosen = (chosen + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
       mark();
+      const row = rows[chosen];
+      if (row === head && inline) {
+        showInline();
+      } else {
+        input.value = row === head || !row.target.url ? typedText : shortUrl(row.target.url);
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
       return true;
     },
   };
