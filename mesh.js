@@ -50,12 +50,14 @@ const Mesh = (() => {
     attribute vec2 a_uv;
     attribute float a_light;
     uniform vec2 u_view;
+    uniform vec2 u_origin;
     varying vec2 v_uv;
     varying float v_light;
     void main() {
       v_uv = a_uv;
       v_light = a_light;
-      gl_Position = vec4(a_pos.x / u_view.x * 2.0 - 1.0, 1.0 - a_pos.y / u_view.y * 2.0, 0.0, 1.0);
+      vec2 p = a_pos + u_origin;
+      gl_Position = vec4(p.x / u_view.x * 2.0 - 1.0, 1.0 - p.y / u_view.y * 2.0, 0.0, 1.0);
     }`;
 
   // Rounded corners and the accent outline, measured in the sheet's own pixels;
@@ -104,6 +106,11 @@ const Mesh = (() => {
   // sheet is coming off (peel) or going onto (stick).
   let paneRadius = 20; // the live panel's corner radius (--radius), in CSS px
   let paneSize = [1, 1]; // the snapshot's size in CSS px
+  // The layer covers the whole window, so a sheet that grows as it rises can reach
+  // past the hub's edge. Positions stay in the container's coordinates; `origin` is
+  // the container's corner in the window, `room` the window around it.
+  let origin = [0, 0];
+  let room = { left: 0, top: 0, right: 1, bottom: 1 };
   let phase = "held";
   let phaseTime = 0;
   let anchor = null;
@@ -132,6 +139,7 @@ const Mesh = (() => {
       uv: gl.getAttribLocation(program, "a_uv"),
       light: gl.getAttribLocation(program, "a_light"),
       view: gl.getUniformLocation(program, "u_view"),
+      origin: gl.getUniformLocation(program, "u_origin"),
       size: gl.getUniformLocation(program, "u_size"),
       accent: gl.getUniformLocation(program, "u_accent"),
       radius: gl.getUniformLocation(program, "u_radius"),
@@ -307,6 +315,22 @@ const Mesh = (() => {
   const lagX = new Float32Array(BONES * BONES);
   const lagY = new Float32Array(BONES * BONES);
 
+  // Where to grow a sheet from so that, grown by up to `g`, it stays in the window:
+  // its own point `c` normally; near the window's edge, moved toward that edge so the
+  // sheet grows away from it instead of past it.
+  function growFrom(c, lo, hi, roomLo, roomHi, g) {
+    const k = g - 1;
+    if (k <= 0) return c;
+    return Math.min(Math.max(c, hi - (roomHi - hi) / k), lo + (lo - roomLo) / k);
+  }
+
+  function bounds(pose) {
+    const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => rigid(pose, u, v));
+    const xs = corners.map((p) => p[0]);
+    const ys = corners.map((p) => p[1]);
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  }
+
   function buildVertices(pose) {
     const last = BONES - 1;
     for (let n = 0; n < bones.length; n++) {
@@ -316,7 +340,23 @@ const Mesh = (() => {
     const at = (i, j) => Math.min(last, Math.max(0, j)) * BONES + Math.min(last, Math.max(0, i));
     const page = anchor || pose; // distances for the peel/stick front, in page pixels
     const landing = phase === "stick";
-    const middle = landing && anchor ? rigid(anchor, 0.5, 0.5) : null;
+    // The most each kind of rise can grow the sheet, and where to grow it from.
+    const liftGrow = PERSPECTIVE / (PERSPECTIVE - LIFT - MAX_CURL);
+    const hopGrow = PERSPECTIVE / (PERSPECTIVE - FLUTTER);
+    const box = bounds(pose);
+    const liftCenter = [
+      growFrom(pose.px, box.left, box.right, room.left, room.right, liftGrow),
+      growFrom(pose.py, box.top, box.bottom, room.top, room.bottom, liftGrow),
+    ];
+    let middle = null;
+    if (landing && anchor) {
+      const [mx, my] = rigid(anchor, 0.5, 0.5);
+      const slot = bounds(anchor);
+      middle = [
+        growFrom(mx, slot.left, slot.right, room.left, room.right, hopGrow),
+        growFrom(my, slot.top, slot.bottom, room.top, room.bottom, hopGrow),
+      ];
+    }
     const reach = Math.max(
       ...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) =>
         Math.hypot((u - page.gx) * page.w, (v - page.gy) * page.h)),
@@ -361,8 +401,8 @@ const Mesh = (() => {
         const curl = MAX_CURL * Math.tanh((Math.hypot(ox, oy) * CURL) / MAX_CURL);
         const raised = lift * (LIFT + curl);
         const grow = PERSPECTIVE / (PERSPECTIVE - raised);
-        x = pose.px + (x - pose.px) * grow;
-        y = pose.py + (y - pose.py) * grow;
+        x = liftCenter[0] + (x - liftCenter[0]) * grow;
+        y = liftCenter[1] + (y - liftCenter[1]) * grow;
         // Fluttering edges are seen from above the panel's middle, so no edge swings
         // further out than another.
         const hopping = middle ? flutter(d, reach, u, v) : 0;
@@ -432,12 +472,15 @@ const Mesh = (() => {
       }
       const box = container.getBoundingClientRect();
       const dpr = devicePixelRatio || 1;
-      canvas.width = Math.round(box.width * dpr);
-      canvas.height = Math.round(box.height * dpr);
+      canvas.width = Math.round(innerWidth * dpr);
+      canvas.height = Math.round(innerHeight * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-      gl.uniform2f(loc.view, box.width, box.height);
+      gl.uniform2f(loc.view, innerWidth, innerHeight);
+      gl.uniform2f(loc.origin, box.left, box.top);
+      origin = [box.left, box.top];
+      room = { left: -box.left, top: -box.top, right: innerWidth - box.left, bottom: innerHeight - box.top };
       gl.uniform3fv(loc.accent, accentColor());
       gl.uniform1f(loc.border, BORDER);
       paneRadius = parseFloat(getComputedStyle(container).getPropertyValue("--radius")) || 20;

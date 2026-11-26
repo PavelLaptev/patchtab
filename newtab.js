@@ -141,6 +141,7 @@ function createPane(leaf) {
 }
 
 function render() {
+  scheduleEdgeCheck();
   const all = leaves(tree);
   const live = new Set(all.map((l) => l.id));
 
@@ -840,9 +841,13 @@ async function snapshotPane(pane) {
   try {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const rect = pane.getBoundingClientRect();
-    const url = await chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, {
-      format: "jpeg",
-      quality: 92,
+    const capture = () =>
+      chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, { format: "jpeg", quality: 92 });
+    // Chrome allows two pictures a second; the edge check may just have taken one.
+    const url = await capture().catch(async (err) => {
+      if (!/MAX_CAPTURE/i.test(String(err?.message ?? err))) throw err;
+      await new Promise((r) => setTimeout(r, 600));
+      return capture();
     });
     const full = await createImageBitmap(await (await fetch(url)).blob());
     const k = full.width / innerWidth;
@@ -857,6 +862,94 @@ async function snapshotPane(pane) {
     document.body.classList.remove("capturing");
   }
 }
+
+// ---------- Panel edges ----------
+// A panel whose site is about the hub's colour at its edges (a white site on the white
+// hub, a dark one in dark mode) would melt into the hub and into its neighbours. So
+// every so often the hub takes a small picture of itself, reads the colour just inside
+// each panel's edges, and gives the panels that blend in a hairline (.blends).
+// Without pictures every panel gets the hairline.
+
+const EDGE_CHECK_DELAY = 900; // after layout changes and page loads settle
+const EDGE_RECHECK = 15000; // sites change colour as you use them
+const EDGE_CONTRAST = 0.08; // luminance difference (0..1) that still reads as an edge
+const EDGE_SHARE = 0.25; // this much of the edge melting into the hub is enough to outline it
+
+let edgeTimer = 0;
+let edgeBusy = false;
+
+function scheduleEdgeCheck(delay = EDGE_CHECK_DELAY) {
+  clearTimeout(edgeTimer);
+  edgeTimer = setTimeout(checkEdges, delay);
+}
+
+const luminance = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+async function checkEdges() {
+  const panes = [...split.querySelectorAll(".pane")];
+  if (!canSnapshot) {
+    for (const pane of panes) pane.classList.add("blends");
+    return;
+  }
+  const covered = document.querySelector("dialog[open]") || goForm.classList.contains("open");
+  if (edgeBusy || drag || document.hidden || covered) {
+    return scheduleEdgeCheck(EDGE_RECHECK / 3);
+  }
+  edgeBusy = true;
+  try {
+    const url = await chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, { format: "jpeg", quality: 60 });
+    const full = await createImageBitmap(await (await fetch(url)).blob());
+    // A small copy is plenty to read colours from.
+    const scale = Math.min(1, 480 / full.width);
+    const canvas = new OffscreenCanvas(Math.round(full.width * scale), Math.round(full.height * scale));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(full, 0, 0, canvas.width, canvas.height);
+    full.close();
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const k = canvas.width / innerWidth;
+    const bg = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g).map(Number);
+    const hub = luminance(bg[0], bg[1], bg[2]);
+
+    for (const pane of panes) {
+      const r = pane.getBoundingClientRect();
+      const inset = 4; // inside the hairline itself
+      const skip = 24; // clear of the rounded corners
+      const points = [];
+      for (let t = 0; t <= 1; t += 1 / 8) {
+        const x = r.left + skip + t * (r.width - 2 * skip);
+        const y = r.top + skip + t * (r.height - 2 * skip);
+        // Top edge: only the outer thirds, away from the toolbar in the middle.
+        if (t < 0.3 || t > 0.7) points.push([x, r.top + inset]);
+        points.push([x, r.bottom - inset], [r.left + inset, y], [r.right - inset, y]);
+      }
+      // Count the points that melt into the hub, rather than averaging: a white site
+      // with photos along one edge still needs the outline along the rest.
+      let melted = 0;
+      for (const [x, y] of points) {
+        const px = Math.min(width - 1, Math.max(0, Math.round(x * k)));
+        const py = Math.min(height - 1, Math.max(0, Math.round(y * k)));
+        const i = (py * width + px) * 4;
+        if (Math.abs(luminance(data[i], data[i + 1], data[i + 2]) - hub) < EDGE_CONTRAST) melted++;
+      }
+      pane.classList.toggle("blends", melted / points.length >= EDGE_SHARE);
+    }
+  } catch (err) {
+    if (isPermissionError(err)) {
+      canSnapshot = false;
+      for (const pane of panes) pane.classList.add("blends");
+    }
+  } finally {
+    edgeBusy = false;
+  }
+  if (canSnapshot) scheduleEdgeCheck(EDGE_RECHECK);
+}
+
+// Sites finishing loading, the hub resizing or coming back into view.
+split.addEventListener("load", () => scheduleEdgeCheck(), true);
+addEventListener("resize", () => scheduleEdgeCheck());
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) scheduleEdgeCheck();
+});
 
 // The pose of a panel lying flat in its slot, grabbed where this drag grabbed it.
 function slotPose(slot) {
