@@ -3,6 +3,12 @@
   --spring: linear(0, 0.068, 0.235, 0.451, 0.672, 0.87, 1.026, 1.132, 1.189, 1.205, 1.19, 1.155, 1.111, 1.065, 1.025, 0.994, 0.972, 0.961, 0.958, 0.961, 0.968, 0.978, 0.987, 0.995, 1.002, 1.006, 1.008, 1.009, 1.008, 1.006, 1);
   --bg: #ffffff;
   --panel: #d9d9d9;
+  /* An empty panel: a soft light from near the top, a faint shade along the bottom. */
+  --empty-light: #fafafa;
+  --empty-dark: #ebebeb;
+  --empty-shade: rgba(0, 0, 0, 0.04);
+  --empty-num: #a2a2a2;
+  --empty-hint: #ababab;
   --text: #111111;
   --muted: #6b6b6b;
   --accent: #111111;
@@ -27,6 +33,11 @@
   :root {
     --bg: #0f0f0f;
     --panel: #262626;
+    --empty-light: #262626;
+    --empty-dark: #1a1a1a;
+    --empty-shade: rgba(0, 0, 0, 0.3);
+    --empty-num: #6e6e6e;
+    --empty-hint: #666666;
     --text: #f2f2f2;
     --muted: #9a9a9a;
     --accent: #f2f2f2;
@@ -108,6 +119,11 @@ body.swapping .pane:not(.drag-source) { filter: var(--recede); }
 
 .pane:not(.is-empty)::before { background: #fff; } /* behind sites that have none */
 
+.pane.is-empty::before {
+  background: radial-gradient(ellipse 122% 122% at 43.5% 8.6%, var(--empty-light), var(--empty-dark));
+  box-shadow: inset 0 -9px 34px var(--empty-shade);
+}
+
 /* A hairline around panels whose edges are about the hub's colour (newtab.js
    checks and adds .blends), so two white sites side by side, or a white site on the
    white hub, still show where one panel ends. Drawn over the site. */
@@ -122,7 +138,7 @@ body.swapping .pane:not(.drag-source) { filter: var(--recede); }
   pointer-events: none;
   transition: opacity 0.3s ease;
 }
-.pane.blends::after { opacity: 1; }
+.pane.blends:not(.is-empty)::after { opacity: 1; } /* empty cards have their own shading */
 
 .pane iframe {
   display: block;
@@ -141,34 +157,41 @@ body.swapping .pane:not(.drag-source) { filter: var(--recede); }
   width: 100%;
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--empty-num);
   font: inherit;
   cursor: pointer;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .pane.is-empty .empty { display: flex; }
 
+/* Idle: just the number. Hover: it rises a little and "Add a site" fades in under it. */
 .empty .num {
-  font-size: clamp(32px, 4.4vw, 72px);
+  font-size: 52px;
   font-weight: 400;
-  line-height: 1;
+  line-height: normal;
+  transition: transform 0.25s ease;
 }
 
 .empty .hint {
-  color: var(--muted);
+  color: var(--empty-hint);
+  font-size: 14px;
+  line-height: normal;
   opacity: 0;
   transform: translateY(-4px);
-  transition: opacity 0.2s, transform 0.2s;
+  transition: opacity 0.2s ease, transform 0.25s ease;
 }
+
+.empty:hover .num,
+.empty:focus-visible .num { transform: translateY(-11px); }
 
 .empty:hover .hint,
 .empty:focus-visible .hint {
   opacity: 1;
-  transform: none;
+  transform: translateY(-11px);
 }
 
 .empty:focus-visible {
@@ -869,4 +892,6 @@ dialog.glass::backdrop { background: rgba(0, 0, 0, 0.12); backdrop-filter: none;
 @media (prefers-reduced-motion: reduce) {
   #go, #go.open { transition: none; }
   .pane.is-empty .bar.open button.host { animation: none; }
+  .empty .num,
+  .empty .hint { transition: none; }
 }

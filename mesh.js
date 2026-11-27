@@ -61,7 +61,8 @@ const Mesh = (() => {
     }`;
 
   // Rounded corners and the accent outline, measured in the sheet's own pixels;
-  // slopes facing the light get brighter, the others a little darker.
+  // slopes facing the light get brighter, the others a little darker (u_dark: how
+  // much of that darkening shows).
   const FRAGMENT = `
     precision mediump float;
     uniform sampler2D u_tex;
@@ -71,6 +72,7 @@ const Mesh = (() => {
     uniform float u_border;
     uniform float u_ring;
     uniform vec4 u_crop; // xy: offset, zw: scale, into the snapshot
+    uniform float u_dark;
     varying vec2 v_uv;
     varying float v_light;
     void main() {
@@ -81,7 +83,7 @@ const Mesh = (() => {
       float ring = clamp(d + u_border + 0.5, 0.0, 1.0) * u_ring;
       vec3 color = mix(texture2D(u_tex, u_crop.xy + v_uv * u_crop.zw).rgb, u_accent, ring);
       float shade = v_light - 1.0;
-      color = shade > 0.0 ? mix(color, vec3(1.0), shade) : color * (1.0 + shade);
+      color = shade > 0.0 ? mix(color, vec3(1.0), shade) : color * (1.0 + shade * u_dark);
       gl_FragColor = vec4(color * alpha, alpha);
     }`;
 
@@ -146,6 +148,7 @@ const Mesh = (() => {
       border: gl.getUniformLocation(program, "u_border"),
       ring: gl.getUniformLocation(program, "u_ring"),
       crop: gl.getUniformLocation(program, "u_crop"),
+      dark: gl.getUniformLocation(program, "u_dark"),
     };
 
     // Static grid: texture coordinates and triangle indices.
@@ -462,8 +465,10 @@ const Mesh = (() => {
   return {
     // Show a snapshot (ImageBitmap / canvas) on the mesh layer inside `container`.
     // With `page` (the pose it's lying at), it peels off from there; without, it
-    // starts out already lifted.
-    begin(container, image, page = null) {
+    // starts out already lifted. `dark`: how much of the shading on slopes facing
+    // away from the light shows (lower for flat, light pictures, where it reads as
+    // smudges rather than folds).
+    begin(container, image, page = null, dark = 1) {
       try {
         if (!canvas && !setup(container)) return false;
       } catch (err) {
@@ -483,6 +488,7 @@ const Mesh = (() => {
       room = { left: -box.left, top: -box.top, right: innerWidth - box.left, bottom: innerHeight - box.top };
       gl.uniform3fv(loc.accent, accentColor());
       gl.uniform1f(loc.border, BORDER);
+      gl.uniform1f(loc.dark, dark);
       paneRadius = parseFloat(getComputedStyle(container).getPropertyValue("--radius")) || 20;
       paneSize = [image.width / dpr, image.height / dpr];
       fresh = true;

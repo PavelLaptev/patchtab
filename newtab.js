@@ -959,12 +959,16 @@ function slotPose(slot) {
   };
 }
 
+const EMPTY_SHEET_DARK = 0.35;
+
 // `peel`: the panel is still lying in its slot, so peel it off from there
 // (a drag always waits for its picture, so it always does).
 function engageMesh(pane, image, peel) {
   if (!image || !wiggle.pane || wiggle.pane !== pane || wiggle.mesh) return;
   const slot = slots.get(pane.dataset.id);
-  if (!Mesh.begin(split, image, peel && slot ? slotPose(slot) : null)) return;
+  // An empty card is flat and light: full shading would smudge it, so use a third.
+  const dark = pane.classList.contains("is-empty") ? EMPTY_SHEET_DARK : 1;
+  if (!Mesh.begin(split, image, peel && slot ? slotPose(slot) : null, dark)) return;
   const box = split.getBoundingClientRect();
   wiggle.hub = { left: box.left, top: box.top };
   wiggle.pivot = { x: wiggle.x - box.left, y: wiggle.y - box.top, vx: 0, vy: 0 };
