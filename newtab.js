@@ -627,8 +627,8 @@ closeOnBackdrop(editor);
 //   centre of another tile  -> the two trade places
 //   edge of another tile    -> takes that half of the tile
 //   outer edge of the hub   -> becomes a full-height column / full-width row
-// Resting over the gap keeps that arrangement. Dropping keeps it; Esc, or dropping
-// outside the hub, slides everything back. Tiles are positioned by leaf id, so no
+// Resting over the gap keeps that arrangement. Dropping keeps it; Esc slides
+// everything back. Tiles are positioned by leaf id, so no
 // site reloads.
 
 const ANIM_MS = 260;
@@ -1298,13 +1298,9 @@ split.addEventListener("pointermove", (event) => {
   }, LIVE_DELAY);
 });
 
-// Dropping outside the hub puts everything back.
-split.addEventListener("pointerup", (event) => {
-  const box = split.getBoundingClientRect();
-  const inside = event.clientX >= box.left && event.clientX <= box.right
-    && event.clientY >= box.top && event.clientY <= box.bottom;
-  endDrag(inside);
-});
+// A drop keeps what the preview shows, wherever it's let go (aiming at a hub edge
+// often ends a few px past it); Esc is the way back.
+split.addEventListener("pointerup", () => endDrag(true));
 split.addEventListener("pointercancel", () => endDrag(false));
 split.addEventListener("lostpointercapture", () => endDrag(false));
 

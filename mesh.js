@@ -575,12 +575,13 @@ const Mesh = (() => {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights);
       gl.uniform2f(loc.size, pose.w, pose.h);
       // Landing in a slot of another size: show the snapshot at its real size (pose.k
-      // is the sheet's scale), centred and kept to the top, like the site will sit
-      // there, instead of zooming it to fill; past its edges, its edge colour.
+      // is the sheet's scale), kept to the top left, where a site stays put as it
+      // re-lays out to a new width, instead of zooming it to fill; past its edges,
+      // its edge colour.
       const k = pose.k || 1;
       const cropW = pose.w / k / paneSize[0];
       const cropH = pose.h / k / paneSize[1];
-      gl.uniform4f(loc.crop, (1 - cropW) / 2, 0, cropW, cropH);
+      gl.uniform4f(loc.crop, 0, 0, cropW, cropH);
       // Full size, the corners match the live panel's exactly (so the snapshot's own
       // corners never show); shrunk, they stay a little rounder.
       const scale = Math.min(pose.w / paneSize[0], pose.h / paneSize[1]);
