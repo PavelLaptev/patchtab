@@ -628,7 +628,7 @@ closeOnBackdrop(editor);
 
 // ---------- Drag to move ----------
 // Grab a tile by its grip: it shrinks to a small live thumbnail under the cursor and a
-// dashed outline marks where it came from. Nothing else moves while you drag; a
+// faint patch marks where it came from. Nothing else moves while you drag; a
 // labeled highlight shows what a drop will do:
 //   centre of another tile  -> "Swap"       the two trade places
 //   edge of another tile    -> "Move here"  takes that half of the tile
@@ -1066,6 +1066,30 @@ function wiggleStep(now) {
   else w.frame = requestAnimationFrame(wiggleStep);
 }
 
+// The spot a panel is peeled from keeps a faint tint of the panel itself: its true
+// average tone (top half fading into bottom half), mixed mostly into the hub's colour,
+// so a dark site leaves a dark shadow of itself and a white one barely any.
+function paintImprint(image) {
+  dragOrigin.style.backgroundImage = "";
+  if (!image) return;
+  // A small copy, then a true average of each half (drawing straight down to one
+  // pixel per half would only sample a few spots).
+  const W = 24;
+  const H = 32;
+  const canvas = new OffscreenCanvas(W, H);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, 0, 0, W, H);
+  const { data } = ctx.getImageData(0, 0, W, H);
+  const half = (from, to) => {
+    const sum = [0, 0, 0];
+    for (let i = from * W * 4; i < to * W * 4; i += 4) for (let c = 0; c < 3; c++) sum[c] += data[i + c];
+    const n = (to - from) * W;
+    return `color-mix(in oklab, rgb(${sum.map((v) => Math.round(v / n)).join(" ")}) var(--imprint), var(--bg-peeled))`;
+  };
+  dragOrigin.style.backgroundImage = `linear-gradient(${half(0, H / 2)}, ${half(H / 2, H)})`;
+}
+
 function startDrag() {
   drag.active = true;
   foldAllBars();
@@ -1073,6 +1097,7 @@ function startDrag() {
   const slot = slots.get(drag.id);
   const scale = Math.min(1, THUMB_W / slot.w, THUMB_H / slot.h);
   pane.classList.add("drag-source");
+  paintImprint(drag.image);
   wiggleStart(pane, drag.startX, drag.startY, scale);
   engageMesh(pane, drag.image, true);
   wiggleMove(drag.lastX, drag.lastY);
