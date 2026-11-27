@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tutorial</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #2c2c2e;
+    color: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(20px, 4vw, 40px);
+    gap: clamp(14px, 2.4vh, 22px);
+    overflow: auto;
+    scrollbar-width: none;
+    user-select: none;
+  }
+  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
+  h1 { margin: 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; }
+  h1 em { font-style: normal; color: #d7ff3a; }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  li {
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    gap: 2px 12px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    color: rgba(255, 255, 255, 0.55);
+    transition: background-color 0.3s, color 0.3s;
+  }
+  li .tick {
+    grid-row: span 2;
+    width: 22px; height: 22px; margin-top: 1px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.3);
+    display: grid; place-items: center;
+    font-size: 12px; color: #111;
+    transition: background-color 0.3s, border-color 0.3s, transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  li .title { font-weight: 600; }
+  li .hint { display: none; font-size: 14px; color: rgba(255, 255, 255, 0.6); }
+  li.current { background: rgba(255, 255, 255, 0.08); color: #fff; }
+  li.current .hint { display: block; }
+  li.done { color: rgba(255, 255, 255, 0.4); }
+  li.done .title { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.3); }
+  li.done .tick { background: #d7ff3a; border-color: #d7ff3a; transform: scale(1.1); }
+  li.done .tick::after { content: "✓"; }
+  kbd {
+    display: inline-block; padding: 0 6px; border-radius: 6px;
+    background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.18);
+    font: 500 12px/18px system-ui, sans-serif; color: #fff;
+  }
+  .foot { margin-top: auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .cta {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 20px 13px; border-radius: 999px;
+    background: #fff; color: #111; text-decoration: none; font-weight: 600;
+  }
+  .cta:hover { background: #d7ff3a; }
+  .link { background: none; border: 0; padding: 0; color: rgba(255, 255, 255, 0.5); font: inherit; cursor: pointer; }
+  .link:hover { color: #fff; }
+  body.finished h1 em { color: #d7ff3a; }
+  body.finished .cta { background: #d7ff3a; }
+</style>
+</head>
+<body>
+  <p class="eyebrow">Live demo · this page is the extension</p>
+  <h1 id="title">Learn it in a minute. <em>Try it here.</em></h1>
+  <ol id="steps">
+    <li data-step="stick"><span class="tick"></span><span class="title">Move this panel</span>
+      <span class="hint">Point at its top edge and grab the <kbd>⠿</kbd> handle. Drag it over panel 1: the others make room. Let go to stick it.</span></li>
+    <li data-step="site"><span class="tick"></span><span class="title">Fill an empty panel</span>
+      <span class="hint">Click an empty panel and pick a site. Try “clock”, “notes” or “music”.</span></li>
+    <li data-step="split"><span class="tick"></span><span class="title">Split a panel</span>
+      <span class="hint">Open a panel’s toolbar from its top edge and choose split right or split down.</span></li>
+    <li data-step="type"><span class="tick"></span><span class="title">Just type</span>
+      <span class="hint">No need to click anything: start typing and press <kbd>↵</kbd> to go.</span></li>
+  </ol>
+  <div class="foot">
+    <a class="cta" id="cta" href="https://chromewebstore.google.com/" target="_blank" rel="noopener">Add to Chrome — it’s free</a>
+    <button class="link" id="reset" type="button">Start over</button>
+  </div>
+<script>
+  const KEY = "split-newtab-demo-steps";
+  const steps = [...document.querySelectorAll("li[data-step]")];
+  let done = new Set();
+  try { done = new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch {}
+
+  function show() {
+    const next = steps.find((li) => !done.has(li.dataset.step));
+    for (const li of steps) {
+      li.classList.toggle("done", done.has(li.dataset.step));
+      li.classList.toggle("current", li === next);
+    }
+    const finished = !next;
+    document.body.classList.toggle("finished", finished);
+    document.getElementById("title").innerHTML = finished
+      ? "You’ve got it. <em>Now make it your new tab.</em>"
+      : "Learn it in a minute. <em>Try it here.</em>";
+  }
+
+  function complete(step) {
+    if (done.has(step) || !steps.some((li) => li.dataset.step === step)) return;
+    done.add(step);
+    try { localStorage.setItem(KEY, JSON.stringify([...done])); } catch {}
+    show();
+  }
+
+  addEventListener("message", (event) => {
+    if (event.origin !== location.origin) return;
+    const msg = event.data || {};
+    if (msg.type === "hub") complete(msg.name);
+    if (msg.type === "demo-config" && msg.storeUrl) document.getElementById("cta").href = msg.storeUrl;
+  });
+  parent.postMessage({ type: "demo-hello" }, location.origin);
+
+  document.getElementById("reset").addEventListener("click", () => parent.postMessage({ type: "demo-reset" }, location.origin));
+
+  // Typing in here works like typing on the hub: it goes to type-to-go.
+  addEventListener("keydown", (event) => {
+    if (event.key.length !== 1 || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    parent.postMessage({ type: "demo-key", key: event.key }, location.origin);
+  });
+
+  show();
+</script>
+</body>
+</html>

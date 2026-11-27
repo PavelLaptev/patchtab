@@ -1,0 +1,23 @@
+/* The live demo (site/): the extension's own hub, plus a note for small screens. */
+
+.demo-small { display: none; }
+
+/* The hub needs a pointer and room: phones and small tablets get a short note. */
+@media (max-width: 760px), (pointer: coarse) {
+  body.demo { overflow: auto; padding: 0; }
+  body.demo #split,
+  body.demo #go,
+  body.demo dialog { display: none !important; }
+  .demo-small {
+    display: grid;
+    align-content: center;
+    gap: 6px;
+    min-height: 100vh;
+    padding: 32px 24px;
+    background: #111;
+    color: rgba(255, 255, 255, 0.7);
+    font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .demo-small p { margin: 0; }
+  .demo-small-title { color: #fff; font-size: 28px; font-weight: 600; margin-bottom: 8px !important; }
+}

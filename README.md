@@ -38,6 +38,22 @@ When loaded unpacked, `dev-reload.js` watches the extension's files and hot relo
 
 Remove the `dev-reload.js` script tag from `newtab.html` to turn it off.
 
+## Website demo
+
+`site/` is the website: a live demo where the page is the hub itself, running the extension's own `newtab.html`, `newtab.css`, `newtab.js` and `mesh.js`. One panel is a tutorial that ticks off its steps as you move a panel, add a site, split one and type. Because a website can't embed most real sites, the demo's panels hold small pages of its own in `site/pages/` (a clock, notes, music, the tutorial). Phones get a short note instead.
+
+- `site/boot.js` takes the markup from `newtab.html` and loads the scripts, so the demo never drifts from the extension.
+- `site/demo.js` sets `globalThis.hubDemo` (the starting layout, pictures of its pages for the bending sheet, its suggestions), and passes the hub's `hub:*` events on to the tutorial.
+- Set the Chrome Web Store link in `site/demo.js` (`CHROME_STORE_URL`) once the listing is live.
+
+To try it, serve the repository root and open `/site/`:
+
+```bash
+python3 -m http.server 4818
+```
+
+It can be published as is, for example with GitHub Pages serving the repository root.
+
 ## Known limits
 
 - Some sign-in flows (e.g. "Sign in with Google") refuse to run inside a frame. Sign in once in a normal tab, then reload the panel.

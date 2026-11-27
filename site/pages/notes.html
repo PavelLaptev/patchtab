@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #fbf7ee;
+    color: #23201a;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: clamp(20px, 4vw, 44px);
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  h1 { margin: 0 0 4px; font: 600 clamp(24px, 3vw, 34px)/1.1 ui-serif, Georgia, serif; letter-spacing: -0.01em; }
+  .sub { margin: 0 0 22px; color: rgba(35, 32, 26, 0.5); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .note { background: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05), 0 6px 18px rgba(80, 60, 20, 0.06); }
+  .note b { display: block; margin-bottom: 4px; }
+  .note p { margin: 0; color: rgba(35, 32, 26, 0.65); font-size: 14px; }
+  .y { background: #fff3c4; } .g { background: #ddf3e1; } .b { background: #e2ebff; }
+  .check { list-style: none; padding: 0; margin: 0; font-size: 14px; color: rgba(35, 32, 26, 0.75); }
+  .check li::before { content: "○  "; color: rgba(35, 32, 26, 0.35); }
+  .check li.d { text-decoration: line-through; color: rgba(35, 32, 26, 0.4); }
+  .check li.d::before { content: "●  "; color: #e0a020; }
+</style>
+</head>
+<body>
+  <h1>Notes</h1>
+  <p class="sub">A pretend notes app, so the demo has something to show.</p>
+  <div class="grid">
+    <div class="note y"><b>Today</b>
+      <ul class="check"><li class="d">Coffee</li><li class="d">Open a new tab</li><li>Too many tabs</li><li>Fewer tabs</li></ul></div>
+    <div class="note"><b>Idea</b><p>What if the new tab page were a pin board of the sites I actually use?</p></div>
+    <div class="note g"><b>Groceries</b><p>Oat milk, lemons, basil, the good bread.</p></div>
+    <div class="note b"><b>Read later</b><p>Three articles I will absolutely read later.</p></div>
+    <div class="note"><b>Quote</b><p>“The best tab is the one you don’t have to find.”</p></div>
+  </div>
+<script>
+  addEventListener("keydown", (e) => {
+    if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    parent.postMessage({ type: "demo-key", key: e.key }, location.origin);
+  });
+</script>
+</body>
+</html>
