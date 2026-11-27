@@ -72,6 +72,7 @@ const Mesh = (() => {
     uniform float u_border;
     uniform float u_ring;
     uniform vec4 u_crop; // xy: offset, zw: scale, into the snapshot
+    uniform vec3 u_fill; // past the snapshot's edges: its average edge colour
     uniform float u_dark;
     varying vec2 v_uv;
     varying float v_light;
@@ -81,7 +82,11 @@ const Mesh = (() => {
       float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
       float alpha = clamp(0.5 - d, 0.0, 1.0);
       float ring = clamp(d + u_border + 0.5, 0.0, 1.0) * u_ring;
-      vec3 color = mix(texture2D(u_tex, u_crop.xy + v_uv * u_crop.zw).rgb, u_accent, ring);
+      vec2 t = u_crop.xy + v_uv * u_crop.zw;
+      vec2 outside = max(-t, t - 1.0) * u_size / u_crop.zw; // px past the snapshot
+      float past = clamp(max(outside.x, outside.y) / 6.0, 0.0, 1.0); // soft over 6px
+      vec3 picture = mix(texture2D(u_tex, clamp(t, 0.0, 1.0)).rgb, u_fill, past);
+      vec3 color = mix(picture, u_accent, ring);
       float shade = v_light - 1.0;
       color = shade > 0.0 ? mix(color, vec3(1.0), shade) : color * (1.0 + shade * u_dark);
       gl_FragColor = vec4(color * alpha, alpha);
@@ -149,6 +154,7 @@ const Mesh = (() => {
       ring: gl.getUniformLocation(program, "u_ring"),
       crop: gl.getUniformLocation(program, "u_crop"),
       dark: gl.getUniformLocation(program, "u_dark"),
+      fill: gl.getUniformLocation(program, "u_fill"),
     };
 
     // Static grid: texture coordinates and triangle indices.
@@ -195,6 +201,33 @@ const Mesh = (() => {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     return true;
+  }
+
+  // The average colour along a picture's edges, to fill past them.
+  function edgeColor(image) {
+    const N = 24;
+    const ctx = new OffscreenCanvas(N, N).getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0, N, N);
+    const { data } = ctx.getImageData(0, 0, N, N);
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (x > 0 && y > 0 && x < N - 1 && y < N - 1) continue;
+        for (let c = 0; c < 3; c++) sum[c] += data[(y * N + x) * 4 + c];
+        n++;
+      }
+    }
+    return sum.map((v) => v / n / 255);
+  }
+
+  // Put `image` on the sheet (a snapshot, or a drawn card) and note its size.
+  function useImage(image) {
+    const dpr = devicePixelRatio || 1;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.uniform3fv(loc.fill, edgeColor(image));
+    paneSize = [image.width / dpr, image.height / dpr];
   }
 
   function accentColor() {
@@ -480,8 +513,7 @@ const Mesh = (() => {
       canvas.width = Math.round(innerWidth * dpr);
       canvas.height = Math.round(innerHeight * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      useImage(image);
       gl.uniform2f(loc.view, innerWidth, innerHeight);
       gl.uniform2f(loc.origin, box.left, box.top);
       origin = [box.left, box.top];
@@ -490,7 +522,6 @@ const Mesh = (() => {
       gl.uniform1f(loc.border, BORDER);
       gl.uniform1f(loc.dark, dark);
       paneRadius = parseFloat(getComputedStyle(container).getPropertyValue("--radius")) || 20;
-      paneSize = [image.width / dpr, image.height / dpr];
       fresh = true;
       anchor = page;
       phase = page ? "peel" : "held";
@@ -543,12 +574,12 @@ const Mesh = (() => {
       gl.bindBuffer(gl.ARRAY_BUFFER, lightBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights);
       gl.uniform2f(loc.size, pose.w, pose.h);
-      // Landing in a slot of another shape: fill it with the snapshot (like CSS
-      // object-fit: cover, kept to the top) instead of stretching it to fit.
-      const sheet = pose.w / pose.h;
-      const shot = paneSize[0] / paneSize[1];
-      const cropW = Math.min(1, sheet / shot);
-      const cropH = Math.min(1, shot / sheet);
+      // Landing in a slot of another size: show the snapshot at its real size (pose.k
+      // is the sheet's scale), centred and kept to the top, like the site will sit
+      // there, instead of zooming it to fill; past its edges, its edge colour.
+      const k = pose.k || 1;
+      const cropW = pose.w / k / paneSize[0];
+      const cropH = pose.h / k / paneSize[1];
       gl.uniform4f(loc.crop, (1 - cropW) / 2, 0, cropW, cropH);
       // Full size, the corners match the live panel's exactly (so the snapshot's own
       // corners never show); shrunk, they stay a little rounder.
@@ -560,6 +591,11 @@ const Mesh = (() => {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
+    },
+
+    // Swap the sheet's picture (e.g. an empty card redrawn for the spot it lands in).
+    retexture(image) {
+      if (gl && image) useImage(image);
     },
 
     // True once the sheet has stuck back down.

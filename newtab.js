@@ -861,7 +861,64 @@ async function probeSnapshot() {
   }
 }
 
+// An empty card needs no screenshot: draw it, the way newtab.css paints it, at
+// w x h (CSS px) with number `num`. Also used to redraw it for the spot it lands in.
+function drawEmptyCard(w, h, num) {
+  const dpr = devicePixelRatio || 1;
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr)));
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement);
+  const token = (name) => css.getPropertyValue(name).trim();
+
+  // radial-gradient(ellipse 122% 122% at 43.5% 8.6%, light, dark)
+  ctx.save();
+  ctx.translate(w * 0.435, h * 0.086);
+  ctx.scale(w * 1.22, h * 1.22);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  glow.addColorStop(0, token("--empty-light"));
+  glow.addColorStop(1, token("--empty-dark"));
+  ctx.fillStyle = glow;
+  ctx.fillRect(-2, -2, 4, 4);
+  ctx.restore();
+
+  // box-shadow: inset 0 -9px 34px shade: the shadow of a frame around the card.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.rect(-200, -200, w + 400, h + 400);
+  ctx.rect(0, 0, w, h);
+  ctx.shadowColor = token("--empty-shade");
+  ctx.shadowBlur = 34 * dpr;
+  ctx.shadowOffsetY = -9 * dpr;
+  ctx.fillStyle = "#000";
+  ctx.fill("evenodd");
+  ctx.restore();
+
+  // The number, where it sits while idle: centred together with the (hidden) hint.
+  const numEl = paneTemplate.content.querySelector(".num");
+  const numCss = getComputedStyle(document.querySelector(".pane .num") || numEl);
+  ctx.font = `${numCss.fontWeight} ${numCss.fontSize} ${numCss.fontFamily}`;
+  const n = ctx.measureText(String(num));
+  ctx.font = `400 14px ${numCss.fontFamily}`;
+  const hint = ctx.measureText("Add a site");
+  const numH = n.fontBoundingBoxAscent + n.fontBoundingBoxDescent;
+  const hintH = hint.fontBoundingBoxAscent + hint.fontBoundingBoxDescent;
+  const top = (h - (numH + 4 + hintH)) / 2;
+  ctx.font = `${numCss.fontWeight} ${numCss.fontSize} ${numCss.fontFamily}`;
+  ctx.fillStyle = token("--empty-num");
+  ctx.textAlign = "center";
+  ctx.fillText(String(num), w / 2, top + n.fontBoundingBoxAscent);
+  return canvas;
+}
+
 async function snapshotPane(pane) {
+  if (pane.classList.contains("is-empty")) {
+    const rect = pane.getBoundingClientRect();
+    return drawEmptyCard(rect.width, rect.height, pane.querySelector(".num").textContent);
+  }
   if (!canSnapshot) return null;
   document.body.classList.add("capturing"); // keep the toolbar out of the picture
   try {
@@ -1085,7 +1142,7 @@ function wiggleStep(now) {
     }
     Mesh.frame({
       px: p.x, py: p.y, gx: w.grabX, gy: w.grabY,
-      w: slot.w * v.scale, h: slot.h * v.scale,
+      w: slot.w * v.scale, h: slot.h * v.scale, k: v.scale,
       angle: (v.angle * Math.PI) / 180,
     }, dt);
     meshAtRest = Mesh.settled();
@@ -1160,8 +1217,14 @@ function endDrag(commit) {
 
   // Let every tile (including the held one) glide to its slot.
   glide();
-  paneEls.get(current.id)?.classList.remove("drag-source");
+  const pane = paneEls.get(current.id);
+  pane?.classList.remove("drag-source");
   render();
+  // An empty card lands as itself: redrawn for its new spot, with its new number.
+  const landing = slots.get(current.id);
+  if (wiggle.mesh && pane?.classList.contains("is-empty") && landing) {
+    Mesh.retexture(drawEmptyCard(landing.w, landing.h, pane.querySelector(".num").textContent));
+  }
   wiggleRelease(); // springs back to full size and stops swinging as it lands
 }
 
@@ -1194,7 +1257,7 @@ split.addEventListener("pointerdown", (event) => {
   (Settings.get().peel ? snapshotPane(pane) : Promise.resolve(null))
     .catch(() => null)
     .then((image) => {
-      if (drag !== current) return image?.close(); // let go before it was ready
+      if (drag !== current) return image?.close?.(); // let go before it was ready
       current.image = image || false; // false: no picture, carry on without the sheet
       if (current.moved && !current.active) startDrag();
     });
