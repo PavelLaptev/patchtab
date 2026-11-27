@@ -124,7 +124,7 @@
   addEventListener("keydown", (event) => {
     if (event.key.length !== 1 || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
-    parent.postMessage({ type: "demo-key", key: event.key }, location.origin);
+    parent.postMessage({ type: "hub-key", key: event.key }, location.origin);
   });
 
   show();

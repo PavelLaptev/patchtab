@@ -25,6 +25,13 @@ const DEFAULT_TREE = {
 const HUB_DEMO = globalThis.hubDemo || null;
 const START_TREE = HUB_DEMO?.tree || DEFAULT_TREE;
 const LOCAL_KEY = HUB_DEMO?.storageKey || "split-newtab";
+
+// Panels that come with the extension (widgets/), offered with your sites when you add
+// or change a panel's site. They share the hub's origin, so keys typed in them can
+// come back to type-to-go (see "hub-key").
+const BUILT_INS = [{ path: "widgets/clock.html", title: "Clock", words: "clock time", icon: "icons/clock.svg" }]
+  .map((b) => ({ ...b, url: new URL(b.path, document.baseURI).href, icon: new URL(b.icon, document.baseURI).href }));
+const builtIn = (url) => BUILT_INS.find((b) => b.url === url);
 const announce = (name, detail) => document.dispatchEvent(new CustomEvent(`hub:${name}`, { detail }));
 
 const split = document.getElementById("split");
@@ -186,7 +193,7 @@ function render() {
     pane.classList.toggle("is-empty", !leaf.url);
     // With no site the same button reads "Add site" and opens the same dialog.
     const host = pane.querySelector(".host");
-    host.textContent = leaf.url ? HUB_DEMO?.label?.(leaf.url) || new URL(leaf.url).host : "Add site";
+    host.textContent = leaf.url ? HUB_DEMO?.label?.(leaf.url) || builtIn(leaf.url)?.title || new URL(leaf.url).host : "Add site";
     host.dataset.tip = leaf.url ? "Change site" : "Add a site";
 
     // Only touch src when it changed, so other panels don't reload.
@@ -1423,7 +1430,7 @@ const favicon = (url) =>
 const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
 
 // Visited and bookmarked pages whose address or title has every word typed.
-async function findPages(text) {
+async function findPages(text, { builtIns = false } = {}) {
   const api = globalThis.chrome;
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const [visits, marks] = await Promise.all([
@@ -1432,7 +1439,7 @@ async function findPages(text) {
   ]);
   const pages = new Map();
   const add = (url, title, extra) => {
-    if (!url || !/^https?:/i.test(url)) return;
+    if (!url || (!/^https?:/i.test(url) && !builtIn(url))) return;
     const page = pages.get(url) || { url, title: "", visits: 0, typed: 0, bookmarked: false };
     page.title ||= title || "";
     Object.assign(page, extra);
@@ -1440,11 +1447,20 @@ async function findPages(text) {
   };
   for (const v of visits) add(v.url, v.title, { visits: v.visitCount || 0, typed: v.typedCount || 0 });
   for (const b of marks) add(b.url, b.title, { bookmarked: true });
+  // Built-in panels match on their name: "clo" finds the clock, above any site.
+  if (builtIns) {
+    for (const b of BUILT_INS) {
+      if (words.every((w) => b.words.split(" ").some((name) => name.startsWith(w)))) {
+        add(b.url, b.title, { builtIn: true });
+      }
+    }
+  }
 
   const first = words[0];
   return [...pages.values()]
-    .filter((p) => words.every((w) => `${p.url} ${p.title}`.toLowerCase().includes(w)))
+    .filter((p) => p.builtIn || words.every((w) => `${p.url} ${p.title}`.toLowerCase().includes(w)))
     .map((p) => {
+      if (p.builtIn) return { ...p, score: 100 };
       const host = new URL(p.url).hostname.replace(/^www\./, "");
       let score = host.startsWith(first) ? 4 : host.includes(first) ? 2 : 0;
       if (p.title.toLowerCase().includes(first)) score += 1.5;
@@ -1459,7 +1475,7 @@ async function findPages(text) {
 // Suggestions for `input`, shown in `list`. `typed(text)` gives the row for the text
 // itself (or null); `pick(target, event)` runs when a row is clicked.
 // Rows: { target: { url } | { search }, title, detail, icon: "search" | url }.
-function suggester({ input, list, typed, pick }) {
+function suggester({ input, list, typed, pick, builtIns = false }) {
   let rows = [];
   let chosen = 0;
   let run = 0; // drops answers to older text
@@ -1479,6 +1495,7 @@ function suggester({ input, list, typed, pick }) {
     if (!completes || /\s/.test(text) || input.value !== text || !caretAtEnd) return null;
     const low = text.toLowerCase();
     for (const page of pages) {
+      if (builtIn(page.url)) return null; // the best match is a built-in panel: nothing to complete
       const url = new URL(page.url);
       const whole = low.includes("/");
       const candidate = whole ? shortUrl(page.url) : url.host.replace(/^www\./, "");
@@ -1506,7 +1523,7 @@ function suggester({ input, list, typed, pick }) {
     head = typed(text);
     let base = head ? [head] : [];
     show(base, true); // right away; pages follow
-    const pages = await findPages(text).catch(() => []);
+    const pages = await findPages(text, { builtIns }).catch(() => []);
     if (current !== run) return;
     inline = allowInline ? completion(text, pages) : null;
     if (inline) {
@@ -1518,7 +1535,10 @@ function suggester({ input, list, typed, pick }) {
     for (const page of pages) {
       if (next.length >= MAX_SUGGESTIONS) break;
       if (page.url === head?.target.url) continue;
-      next.push({ target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url });
+      const own = builtIn(page.url);
+      next.push(own
+        ? { target: { url: page.url }, title: own.title, detail: "Built in", icon: page.url, image: own.icon }
+        : { target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url });
     }
     show(next, true);
   }
@@ -1540,7 +1560,7 @@ function suggester({ input, list, typed, pick }) {
         if (row.icon !== "search") {
           icon.alt = "";
           icon.onerror = () => icon.classList.add("is-missing");
-          const src = favicon(row.icon);
+          const src = row.image || favicon(row.icon);
           if (src) icon.src = src;
           else icon.classList.add("is-missing");
         }
@@ -1630,6 +1650,7 @@ const editorSuggest = suggester({
     return url ? { target: { url }, title: shortUrl(url), detail: "Open", icon: url } : null;
   },
   pick: (target) => commitUrl(target.url),
+  builtIns: true,
 });
 
 goInput.addEventListener("input", () => {
@@ -1677,6 +1698,17 @@ document.addEventListener("paste", (event) => {
   goInput.value = text;
   setGoOpen(true);
   goSuggest.update();
+});
+
+// A key typed while a built-in panel (the clock) has focus: type-to-go, as on the hub.
+addEventListener("message", (event) => {
+  if (event.origin !== location.origin || event.data?.type !== "hub-key") return;
+  if (editor.open || settingsDialog.open || drag) return;
+  const key = String(event.data.key ?? "");
+  if (key.length !== 1) return;
+  goInput.focus({ preventScroll: true });
+  goInput.value += key;
+  goInput.dispatchEvent(new InputEvent("input", { bubbles: true, data: key, inputType: "insertText" }));
 });
 
 // ---------- Settings ----------

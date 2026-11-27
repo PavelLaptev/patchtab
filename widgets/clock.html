@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clock</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  /* The extension's colours: the empty card's face, its ink and its soft grey. */
+  :root {
+    --face-light: #fafafa; --face-dark: #ebebeb; --face-shade: rgba(0, 0, 0, 0.04);
+    --ink: #111111; --soft: #a2a2a2;
+    --second: #d7ff3a; /* the second hand: the demo's lime, as in the tutorial */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --face-light: #262626; --face-dark: #1a1a1a; --face-shade: rgba(0, 0, 0, 0.3);
+      --ink: #f2f2f2; --soft: #6e6e6e;
+    }
+  }
+  body {
+    background: radial-gradient(ellipse 122% 122% at 43.5% 8.6%, var(--face-light), var(--face-dark));
+    box-shadow: inset 0 -9px 34px var(--face-shade);
+    overflow: hidden;
+    user-select: none;
+  }
+  svg { display: block; width: 100%; height: 100%; }
+  /* The extension's own font stack (newtab.css). */
+  .num { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; fill: var(--ink); }
+</style>
+</head>
+<body>
+<svg id="clock" aria-label="Clock"></svg>
+<script src="clock.js"></script>
+</body>
+</html>

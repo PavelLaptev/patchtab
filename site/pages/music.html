@@ -53,7 +53,7 @@
   addEventListener("keydown", (e) => {
     if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
-    parent.postMessage({ type: "demo-key", key: e.key }, location.origin);
+    parent.postMessage({ type: "hub-key", key: e.key }, location.origin);
   });
 </script>
 </body>

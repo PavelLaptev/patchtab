@@ -13,7 +13,7 @@
   const self = await chrome.management.getSelf();
   if (self.installType !== "development") return;
 
-  const PAGE = ["newtab.html", "newtab.js", "mesh.js", "redirect.js", "settings.js", "settings.css", "dev-reload.js"];
+  const PAGE = ["newtab.html", "newtab.js", "mesh.js", "redirect.js", "settings.js", "settings.css", "dev-reload.js", "widgets/clock.html", "widgets/clock.js"];
   const STYLES = ["newtab.css"];
   const EXTENSION = ["manifest.json", "background.js", "frame.js"];
   const FILES = [...PAGE, ...STYLES, ...EXTENSION];

@@ -1,6 +1,7 @@
 // The website's live demo: the extension's own hub (newtab.js), set up through
-// globalThis.hubDemo. Panels hold small pages of our own (site/pages/), since a
-// website can't embed most real sites; one of them is the tutorial, which follows
+// globalThis.hubDemo. Panels hold small pages of our own (site/pages/, and the
+// extension's built-in clock in widgets/), since a website can't embed most real
+// sites; one of them is the tutorial, which follows
 // what you do through the hub's "hub:*" events.
 
 (() => {
@@ -9,7 +10,6 @@
 
   const PAGES = [
     { name: "tutorial", title: "Tutorial", label: "Tutorial" },
-    { name: "clock", title: "Clock: a live clock", label: "Clock" },
     { name: "notes", title: "Notes: a little notes app", label: "Notes" },
     { name: "music", title: "Music: now playing", label: "Music" },
   ];
@@ -59,7 +59,8 @@
     storageKey: "split-newtab-demo",
     snapshot,
     label: (url) => labels.get(url),
-    // Suggestions for type-to-go and "Add a site": our own pages.
+    // Suggestions for type-to-go and "Add a site": our own pages (the clock comes
+    // with the hub as a built-in panel).
     pages: PAGES.filter((p) => p.name !== "tutorial").map((p) => ({ url: page(p.name), title: p.title })),
     // Going somewhere never leaves the demo: it opens in a new tab.
     go(target) {
@@ -82,14 +83,6 @@
   addEventListener("message", (event) => {
     if (event.origin !== location.origin) return;
     const msg = event.data || {};
-    // A key typed while a panel's page had focus: type-to-go, as on the hub itself.
-    if (msg.type === "demo-key") {
-      const input = document.getElementById("go-input");
-      if (!input) return;
-      input.focus({ preventScroll: true });
-      input.value += msg.key;
-      input.dispatchEvent(new InputEvent("input", { bubbles: true, data: msg.key, inputType: "insertText" }));
-    }
     // "Start over" from the tutorial.
     if (msg.type === "demo-reset") {
       try {

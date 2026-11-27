@@ -12,6 +12,7 @@ A Chrome extension that turns the new tab page into a tiled hub of live websites
   - outer edge of the hub → becomes a full-height column or full-width row
   - Esc, or dropping it back on its own spot, cancels
 - Start typing anywhere on the hub (right after ⌘T works too) to search or go to a site: Enter opens it in this tab, ⌘Enter (Ctrl+Enter) in a new tab, Esc closes. Pasting works the same way. Words go to your default search engine. Sites you've visited or bookmarked that match show under the field (↑↓ to choose, and the field shows the chosen address), and the best match's site completes what you type, as in Chrome's address bar (Backspace drops the completion); they're read from Chrome on your computer, nothing is sent anywhere
+- Built-in panels: type "clock" when adding or changing a panel's site and pick **Clock** for a live clock whose dial fits the panel's shape (it comes with the extension, in `widgets/`). Typing while it has focus opens type-to-go, as on the hub
 - Scrollbars are hidden inside panels (scrolling still works)
 - Settings: the sliders button in a panel's unfolded toolbar, or **Extension options** in `chrome://extensions` (or right-click the extension's icon → **Options**). Turn off suggestions, the sticker peel or the keyboard hints, or reset the panels. Changes apply to every open new tab at once
 - Layout and sites are saved between tabs and browser restarts
@@ -33,14 +34,14 @@ When loaded unpacked, `dev-reload.js` watches the extension's files and hot relo
 | File changed | Result |
 | --- | --- |
 | `newtab.css` | Styles swap in place; panels stay loaded |
-| `newtab.html`, `newtab.js`, `mesh.js`, `redirect.js`, `settings.js`, `settings.css` | The page reloads |
+| `newtab.html`, `newtab.js`, `mesh.js`, `redirect.js`, `settings.js`, `settings.css`, `widgets/clock.*` | The page reloads |
 | `manifest.json`, `background.js` | The extension reloads |
 
 Remove the `dev-reload.js` script tag from `newtab.html` to turn it off.
 
 ## Website demo
 
-`site/` is the website: a live demo where the page is the hub itself, running the extension's own `newtab.html`, `newtab.css`, `newtab.js` and `mesh.js`. One panel is a tutorial that ticks off its steps as you move a panel, add a site, split one and type. Because a website can't embed most real sites, the demo's panels hold small pages of its own in `site/pages/` (a clock, notes, music, the tutorial). Phones get a short note instead.
+`site/` is the website: a live demo where the page is the hub itself, running the extension's own `newtab.html`, `newtab.css`, `newtab.js` and `mesh.js`. One panel is a tutorial that ticks off its steps as you move a panel, add a site, split one and type. Because a website can't embed most real sites, the demo's panels hold small pages of its own in `site/pages/` (notes, music, the tutorial) and the extension's built-in clock. Phones get a short note instead.
 
 - `site/boot.js` takes the markup from `newtab.html` and loads the scripts, so the demo never drifts from the extension.
 - `site/demo.js` sets `globalThis.hubDemo` (the starting layout, pictures of its pages for the bending sheet, its suggestions), and passes the hub's `hub:*` events on to the tutorial.
