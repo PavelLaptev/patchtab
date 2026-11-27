@@ -521,7 +521,7 @@ body.swapping .bar { opacity: 0 !important; }
   filter: drop-shadow(0 24px 36px rgba(0, 0, 0, 0.38));
 }
 #mesh-layer.show { opacity: 1; }
-#mesh-layer.fading { transition: opacity 0.15s ease; }
+#mesh-layer.fading { transition: opacity 0.2s ease; } /* the page colour fading into the live panel */
 .pane.meshed { visibility: hidden; }
 body.capturing .bar,
 body.capturing .reveal { visibility: hidden !important; }

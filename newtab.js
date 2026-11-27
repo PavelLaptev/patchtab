@@ -17,6 +17,16 @@ const DEFAULT_TREE = {
   },
 };
 
+// The website's live demo (site/) runs this same page outside the extension and
+// sets globalThis.hubDemo first: its starting layout and storage key, pictures of
+// its panels for the sheet, its own suggestions, and where "go" goes. The hub also
+// announces what you do as "hub:*" events on document (the demo's tutorial follows
+// them). Without hubDemo nothing changes.
+const HUB_DEMO = globalThis.hubDemo || null;
+const START_TREE = HUB_DEMO?.tree || DEFAULT_TREE;
+const LOCAL_KEY = HUB_DEMO?.storageKey || "split-newtab";
+const announce = (name, detail) => document.dispatchEvent(new CustomEvent(`hub:${name}`, { detail }));
+
 const split = document.getElementById("split");
 const paneTemplate = document.getElementById("pane-template");
 const editor = document.getElementById("editor");
@@ -27,7 +37,7 @@ const urlError = document.getElementById("url-error");
 const paneEls = new Map(); // leaf id -> <section>
 const dividerEls = new Map(); // split id -> <div>
 
-let tree = structuredClone(DEFAULT_TREE);
+let tree = structuredClone(START_TREE);
 let editingId = null;
 let maxId = null; // maximized panel, not saved
 
@@ -54,15 +64,15 @@ async function load() {
   try {
     saved = hasChromeStorage
       ? (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY]
-      : JSON.parse(localStorage.getItem("split-newtab") || "null");
+      : JSON.parse(localStorage.getItem(LOCAL_KEY) || "null");
   } catch {}
-  return isValidNode(saved) ? saved : structuredClone(DEFAULT_TREE);
+  return isValidNode(saved) ? saved : structuredClone(START_TREE);
 }
 
 function save() {
   if (hasChromeStorage) return chrome.storage.local.set({ [STORAGE_KEY]: tree });
   try {
-    localStorage.setItem("split-newtab", JSON.stringify(tree));
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(tree));
   } catch {}
 }
 
@@ -104,6 +114,7 @@ function splitPane(id, dir) {
   replaceNode(id, { type: "split", id: uid(), dir, ratio: 0.5, a: node, b: fresh });
   save();
   render();
+  announce("split", { dir });
 }
 
 function closePane(id) {
@@ -175,7 +186,7 @@ function render() {
     pane.classList.toggle("is-empty", !leaf.url);
     // With no site the same button reads "Add site" and opens the same dialog.
     const host = pane.querySelector(".host");
-    host.textContent = leaf.url ? new URL(leaf.url).host : "Add site";
+    host.textContent = leaf.url ? HUB_DEMO?.label?.(leaf.url) || new URL(leaf.url).host : "Add site";
     host.dataset.tip = leaf.url ? "Change site" : "Add a site";
 
     // Only touch src when it changed, so other panels don't reload.
@@ -349,6 +360,7 @@ split.addEventListener("click", (event) => {
     case "maximize":
       maxId = maxId === id ? null : id;
       render();
+      announce("maximize", { on: !!maxId });
       break;
     case "split-row":
       maxId = null;
@@ -582,6 +594,7 @@ function commitUrl(value) {
     hit.node.url = value;
     save();
     render();
+    announce("site", { url: value });
   }
   editor.close();
 }
@@ -842,7 +855,7 @@ function wiggleRelease() {
 // redirect.js moves the new tab page to the extension's own address. If a
 // screenshot is still refused, snapshots turn off and drags go without the sheet.
 
-const PIVOT_SPRING = { stiffness: 260, damping: 24 }; // drop flight: lands with a small overshoot
+const PIVOT_SPRING = { stiffness: 420, damping: 32 }; // drop flight: quick, with a small overshoot
 
 let canSnapshot = !!globalThis.chrome?.tabs?.captureVisibleTab;
 let snapshotProbed = false;
@@ -919,6 +932,7 @@ async function snapshotPane(pane) {
     const rect = pane.getBoundingClientRect();
     return drawEmptyCard(rect.width, rect.height, pane.querySelector(".num").textContent);
   }
+  if (HUB_DEMO?.snapshot) return HUB_DEMO.snapshot(pane);
   if (!canSnapshot) return null;
   document.body.classList.add("capturing"); // keep the toolbar out of the picture
   try {
@@ -1051,7 +1065,8 @@ function engageMesh(pane, image, peel) {
   const slot = slots.get(pane.dataset.id);
   // An empty card is flat and light: full shading would smudge it, so use a third.
   const dark = pane.classList.contains("is-empty") ? EMPTY_SHEET_DARK : 1;
-  if (!Mesh.begin(split, image, peel && slot ? slotPose(slot) : null, dark)) return;
+  const edge = pane.classList.contains("blends") && !pane.classList.contains("is-empty");
+  if (!Mesh.begin(split, image, peel && slot ? slotPose(slot) : null, dark, edge)) return;
   const box = split.getBoundingClientRect();
   wiggle.hub = { left: box.left, top: box.top };
   wiggle.pivot = { x: wiggle.x - box.left, y: wiggle.y - box.top, vx: 0, vy: 0 };
@@ -1068,7 +1083,10 @@ function wiggleFinish() {
   if (wiggle.mesh) {
     wiggle.mesh = false;
     pane.classList.remove("meshed");
-    Mesh.end();
+    // Landed in a spot of another shape? Then the live panel no longer matches the picture.
+    const now = slots.get(pane.dataset.id), home = wiggle.homeSlot;
+    const reshaped = !!(now && home && (Math.abs(now.w - home.w) > 4 || Math.abs(now.h - home.h) > 4));
+    Mesh.end(reshaped);
   }
   pane.classList.remove("wiggling");
 }
@@ -1138,7 +1156,7 @@ function wiggleStep(now) {
       [p.y, p.vy] = spring(PIVOT_SPRING, p.y, p.vy, ty, dt);
       // Nearly home (or taking too long): press it down onto its new slot.
       w.airborne += dt;
-      if (Math.hypot(p.x - tx, p.y - ty) < 28 || w.airborne > 0.5) Mesh.stick(slotPose(slot));
+      if (Math.hypot(p.x - tx, p.y - ty) < 28 || w.airborne > 0.35) Mesh.stick(slotPose(slot));
     }
     Mesh.frame({
       px: p.x, py: p.y, gx: w.grabX, gy: w.grabY,
@@ -1196,6 +1214,7 @@ function startDrag() {
   place(dragOrigin, slot.x, slot.y, slot.w, slot.h);
   dragOrigin.classList.add("show");
   document.body.classList.add("swapping");
+  announce("peel", { id: drag.id });
 }
 
 function endDrag(commit) {
@@ -1212,8 +1231,12 @@ function endDrag(commit) {
   dropLabel.style.transform = "";
   if (!current.active) return;
 
-  if (commit && current.applied) save();
-  else tree = current.base; // cancelled, or nothing changed: back as it was
+  if (commit && current.applied) {
+    save();
+    announce("stick", { id: current.id, kind: current.applied.kind });
+  } else {
+    tree = current.base; // cancelled, or nothing changed: back as it was
+  }
 
   // Let every tile (including the held one) glide to its slot.
   glide();
@@ -1301,8 +1324,13 @@ split.addEventListener("pointermove", (event) => {
 // A drop keeps what the preview shows, wherever it's let go (aiming at a hub edge
 // often ends a few px past it); Esc is the way back.
 split.addEventListener("pointerup", () => endDrag(true));
-split.addEventListener("pointercancel", () => endDrag(false));
-split.addEventListener("lostpointercapture", () => endDrag(false));
+// The browser can also end a drag on its own: it loses track of the pointer (let go
+// just outside the window, or the system took over the gesture), or the window loses
+// focus. Those keep what the preview shows too; only Esc puts things back.
+split.addEventListener("pointercancel", () => endDrag(true));
+split.addEventListener("lostpointercapture", () => endDrag(true));
+addEventListener("pointerup", () => endDrag(true)); // let go somewhere the hub doesn't hear it
+addEventListener("blur", () => endDrag(true));
 
 // Escape cancels a drag, folds an open toolbar, or restores a maximized panel
 // (when focus is on the hub, not inside a site).
@@ -1340,6 +1368,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 if (!isMac) goForm.querySelector(".go-hint kbd:nth-of-type(2)").textContent = "Ctrl+↵";
 
 function setGoOpen(open) {
+  if (open && !goForm.classList.contains("open")) announce("type");
   goForm.classList.toggle("open", open);
 }
 
@@ -1362,6 +1391,8 @@ function goTarget(raw) {
 }
 
 async function go(target, newTab) {
+  announce("go", { target });
+  if (HUB_DEMO?.go) return HUB_DEMO.go(target, newTab);
   const chromeApi = globalThis.chrome;
   if (target.search) {
     if (chromeApi?.search?.query) {
@@ -1397,7 +1428,7 @@ async function findPages(text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const [visits, marks] = await Promise.all([
     api?.history?.search?.({ text, startTime: 0, maxResults: 80 }).catch(() => []) ?? [],
-    api?.bookmarks?.search?.(text).catch(() => []) ?? [],
+    HUB_DEMO?.pages ?? api?.bookmarks?.search?.(text).catch(() => []) ?? [],
   ]);
   const pages = new Map();
   const add = (url, title, extra) => {
@@ -1656,7 +1687,7 @@ const settingsDialog = document.getElementById("settings-dialog");
 
 function resetPanels() {
   maxId = null;
-  tree = structuredClone(DEFAULT_TREE);
+  tree = structuredClone(START_TREE);
   render();
   save();
 }
@@ -1679,7 +1710,7 @@ closeOnBackdrop(settingsDialog);
 globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
   if (area === "local" && STORAGE_KEY in changes && changes[STORAGE_KEY].newValue === undefined) {
     maxId = null;
-    tree = structuredClone(DEFAULT_TREE);
+    tree = structuredClone(START_TREE);
     render();
   }
 });
@@ -1691,6 +1722,7 @@ globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
   const [saved] = await Promise.all([load(), allowFraming(), Settings.load()]);
   tree = saved;
   render();
+  announce("ready");
   goInput.focus({ preventScroll: true }); // so typing right after ⌘T lands in the field
   probeSnapshot();
 })();

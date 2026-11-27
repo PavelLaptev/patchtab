@@ -26,14 +26,14 @@ const Mesh = (() => {
   const MAX_CURL = 46;
   const PERSPECTIVE = 900; // camera distance (px): raised parts look bigger
   const PEEL_TIME = 0.14; // seconds for the peel to run across the sheet
-  const STICK_TIME = 0.32; // seconds for the press to run out to the edges
+  const STICK_TIME = 0.2; // seconds for the press to run out to the edges
   // Paper doesn't bounce as a whole: once the press has reached a part of the sheet,
   // the air under it makes that part flutter: one hop up off the page, a smaller
   // second one, and it lies flat. Only the edges hop; the middle is already held down.
-  const FLUTTER = 30; // first hop at the edges (px off the page)
+  const FLUTTER = 24; // first hop at the edges (px off the page)
   const HOPS = [ // [seconds, height as a share of FLUTTER]
-    [0.2, 1],
-    [0.14, 0.3],
+    [0.13, 1],
+    [0.09, 0.3],
   ];
   const HOPS_TIME = HOPS.reduce((sum, [time]) => sum + time, 0);
   const LAND_TIME = STICK_TIME * 0.7 + HOPS_TIME + 0.02; // when the live panel takes over
@@ -65,6 +65,7 @@ const Mesh = (() => {
   // much of that darkening shows).
   const FRAGMENT = `
     precision mediump float;
+    const float SHOT_RIM = 3.0; // the picture's own edge, CSS px, left out
     uniform sampler2D u_tex;
     uniform vec2 u_size;
     uniform vec3 u_accent;
@@ -72,8 +73,15 @@ const Mesh = (() => {
     uniform float u_border;
     uniform float u_ring;
     uniform vec4 u_crop; // xy: offset, zw: scale, into the snapshot
-    uniform vec3 u_fill; // past the snapshot's edges: its average edge colour
+    uniform vec3 u_fillRight; // past the snapshot's right edge: the page's background there
+    uniform vec3 u_fillBottom; // ... and past its bottom edge
+    uniform float u_fillAlpha; // 0 once the live panel shows through past the picture
+    uniform vec2 u_shot; // the picture's size, CSS px
+    uniform float u_shotRadius; // ... and its own corner radius (the panel's corners were in it)
+    uniform vec4 u_edge; // the panel's hairline (colour, alpha), drawn fresh at the sheet's edge
     uniform float u_dark;
+    uniform float u_vanish; // <0: off; 0..1: how far the picture has dissolved
+    uniform vec3 u_bg; // the page's own background colour (what it dissolves into)
     varying vec2 v_uv;
     varying float v_light;
     void main() {
@@ -85,10 +93,33 @@ const Mesh = (() => {
       vec2 t = u_crop.xy + v_uv * u_crop.zw;
       vec2 outside = max(-t, t - 1.0) * u_size / u_crop.zw; // px past the snapshot
       float past = clamp(max(outside.x, outside.y) / 6.0, 0.0, 1.0); // soft over 6px
-      vec3 picture = mix(texture2D(u_tex, clamp(t, 0.0, 1.0)).rgb, u_fill, past);
+      vec3 fill = outside.y > outside.x ? u_fillBottom : u_fillRight;
+      // The picture's own edge (the panel's rounded corners with the hub behind them,
+      // its hairline) is left out: scaled up, landing in a bigger slot, it would show as
+      // a line and a second, rounder corner inside the sheet's. Pixels in that thin rim
+      // come from just inside it instead, and the sheet draws its own corners and hairline.
+      vec2 px = clamp(t, 0.0, 1.0) * u_shot;
+      vec2 off = px - u_shot * 0.5;
+      vec2 halfIn = u_shot * 0.5 - SHOT_RIM;
+      float rIn = max(u_shotRadius - SHOT_RIM, 1.0);
+      vec2 qp = abs(off) - (halfIn - rIn);
+      if (qp.x > 0.0 && qp.y > 0.0 && length(qp) > rIn) {
+        px = u_shot * 0.5 + sign(off) * (halfIn - rIn + normalize(qp) * rIn);
+      } else {
+        px = u_shot * 0.5 + sign(off) * min(abs(off), halfIn);
+      }
+      vec3 picture = mix(texture2D(u_tex, px / u_shot).rgb, fill, past);
+      float keep = mix(1.0, u_fillAlpha, past);
+      alpha *= keep;
+      ring *= keep;
       vec3 color = mix(picture, u_accent, ring);
       float shade = v_light - 1.0;
       color = shade > 0.0 ? mix(color, vec3(1.0), shade) : color * (1.0 + shade * u_dark);
+      // Dissolving: the picture turns into the page's plain background, never into the
+      // live panel directly, so the old picture and the re-laid-out page never mix.
+      if (u_vanish >= 0.0) color = mix(color, u_bg, u_vanish);
+      // The live panel's hairline (when it has one), so the hand-over doesn't change it.
+      color = mix(color, u_edge.rgb, u_edge.a * clamp(d + 1.5, 0.0, 1.0) * (1.0 - ring));
       gl_FragColor = vec4(color * alpha, alpha);
     }`;
 
@@ -121,6 +152,9 @@ const Mesh = (() => {
   let phase = "held";
   let phaseTime = 0;
   let anchor = null;
+  let lastPose = null; // the pose drawn last, for the vanishing wave
+  let vanishFrame = 0;
+  const VANISH_TIME = 0.18; // seconds for the picture to dissolve into the page colour
 
   function setup(container) {
     canvas = document.createElement("canvas");
@@ -154,7 +188,14 @@ const Mesh = (() => {
       ring: gl.getUniformLocation(program, "u_ring"),
       crop: gl.getUniformLocation(program, "u_crop"),
       dark: gl.getUniformLocation(program, "u_dark"),
-      fill: gl.getUniformLocation(program, "u_fill"),
+      fillRight: gl.getUniformLocation(program, "u_fillRight"),
+      fillBottom: gl.getUniformLocation(program, "u_fillBottom"),
+      fillAlpha: gl.getUniformLocation(program, "u_fillAlpha"),
+      vanish: gl.getUniformLocation(program, "u_vanish"),
+      bg: gl.getUniformLocation(program, "u_bg"),
+      shot: gl.getUniformLocation(program, "u_shot"),
+      shotRadius: gl.getUniformLocation(program, "u_shotRadius"),
+      edge: gl.getUniformLocation(program, "u_edge"),
     };
 
     // Static grid: texture coordinates and triangle indices.
@@ -203,22 +244,35 @@ const Mesh = (() => {
     return true;
   }
 
-  // The average colour along a picture's edges, to fill past them.
-  function edgeColor(image) {
-    const N = 24;
+  // The page's background along a picture's right and bottom edges: the most common
+  // colour in a thin strip there (an average would mix in whatever content touches
+  // the edge), to fill past them when the sheet lands in a bigger spot.
+  function edgeColors(image) {
+    const N = 64;
     const ctx = new OffscreenCanvas(N, N).getContext("2d", { willReadFrequently: true });
     ctx.drawImage(image, 0, 0, N, N);
     const { data } = ctx.getImageData(0, 0, N, N);
-    const sum = [0, 0, 0];
-    let n = 0;
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        if (x > 0 && y > 0 && x < N - 1 && y < N - 1) continue;
-        for (let c = 0; c < 3; c++) sum[c] += data[(y * N + x) * 4 + c];
-        n++;
+    const dominant = (pixels) => {
+      const buckets = new Map();
+      for (const i of pixels) {
+        const key = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+        const b = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+        b.n++; b.r += data[i]; b.g += data[i + 1]; b.b += data[i + 2];
+        buckets.set(key, b);
+      }
+      let best = null;
+      for (const b of buckets.values()) if (!best || b.n > best.n) best = b;
+      return [best.r / best.n / 255, best.g / best.n / 255, best.b / best.n / 255];
+    };
+    const right = [], bottom = [], all = [];
+    for (let k = 0; k < N; k++) {
+      for (let d = 1; d <= 3; d++) {
+        right.push((k * N + (N - d)) * 4);
+        bottom.push(((N - d) * N + k) * 4);
+        all.push((k * N + (N - d)) * 4, ((N - d) * N + k) * 4, (k * N + (d - 1)) * 4, ((d - 1) * N + k) * 4);
       }
     }
-    return sum.map((v) => v / n / 255);
+    return { right: dominant(right), bottom: dominant(bottom), page: dominant(all) };
   }
 
   // Put `image` on the sheet (a snapshot, or a drawn card) and note its size.
@@ -226,8 +280,13 @@ const Mesh = (() => {
     const dpr = devicePixelRatio || 1;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.uniform3fv(loc.fill, edgeColor(image));
+    const edges = edgeColors(image);
+    gl.uniform3fv(loc.fillRight, edges.right);
+    gl.uniform3fv(loc.fillBottom, edges.bottom);
+    gl.uniform3fv(loc.bg, edges.page);
     paneSize = [image.width / dpr, image.height / dpr];
+    gl.uniform2f(loc.shot, paneSize[0], paneSize[1]);
+    gl.uniform1f(loc.fillAlpha, 1);
   }
 
   function accentColor() {
@@ -236,6 +295,14 @@ const Mesh = (() => {
     if (!m) return [0.07, 0.07, 0.07];
     const n = parseInt(m[1], 16);
     return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  // The panels' hairline colour (--pane-edge, an rgba()).
+  function edgeColor() {
+    const probe = getComputedStyle(document.documentElement).getPropertyValue("--pane-edge");
+    const n = (probe.match(/[\d.]+/g) || []).map(Number);
+    if (n.length < 3) return [0, 0, 0, 0];
+    return [n[0] / 255, n[1] / 255, n[2] / 255, n.length > 3 ? n[3] : 1];
   }
 
   // Sheet pose: grab point (px, py) in hub pixels, on-screen size (w, h),
@@ -501,7 +568,7 @@ const Mesh = (() => {
     // starts out already lifted. `dark`: how much of the shading on slopes facing
     // away from the light shows (lower for flat, light pictures, where it reads as
     // smudges rather than folds).
-    begin(container, image, page = null, dark = 1) {
+    begin(container, image, page = null, dark = 1, edge = false) {
       try {
         if (!canvas && !setup(container)) return false;
       } catch (err) {
@@ -522,10 +589,15 @@ const Mesh = (() => {
       gl.uniform1f(loc.border, BORDER);
       gl.uniform1f(loc.dark, dark);
       paneRadius = parseFloat(getComputedStyle(container).getPropertyValue("--radius")) || 20;
+      gl.uniform1f(loc.shotRadius, paneRadius);
+      gl.uniform4fv(loc.edge, edge ? edgeColor() : [0, 0, 0, 0]);
       fresh = true;
       anchor = page;
       phase = page ? "peel" : "held";
       phaseTime = 0;
+      cancelAnimationFrame(vanishFrame);
+      vanishFrame = 0;
+      gl.uniform1f(loc.vanish, -1);
       canvas.classList.remove("fading");
       canvas.classList.add("show");
       return true;
@@ -552,6 +624,7 @@ const Mesh = (() => {
 
     // Advance by dt seconds toward `pose` and draw.
     frame(pose, dt) {
+      lastPose = pose;
       if (!gl) return;
       phaseTime += dt;
       if (phase === "peel" && phaseTime >= PEEL_TIME) {
@@ -574,18 +647,21 @@ const Mesh = (() => {
       gl.bindBuffer(gl.ARRAY_BUFFER, lightBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lights);
       gl.uniform2f(loc.size, pose.w, pose.h);
-      // Landing in a slot of another size: show the snapshot at its real size (pose.k
-      // is the sheet's scale), kept to the top left, where a site stays put as it
-      // re-lays out to a new width, instead of zooming it to fill; past its edges,
-      // its edge colour.
-      const k = pose.k || 1;
-      const cropW = pose.w / k / paneSize[0];
-      const cropH = pose.h / k / paneSize[1];
+      // Landing in a slot of another shape: the picture covers it (like CSS
+      // object-fit: cover), kept to the top left where a site stays put as it re-lays
+      // out, so there's never empty space; it may zoom in a little until the live
+      // panel takes over.
+      const sheet = pose.w / pose.h;
+      const shot = paneSize[0] / paneSize[1];
+      const cropW = Math.min(1, sheet / shot);
+      const cropH = Math.min(1, shot / sheet);
       gl.uniform4f(loc.crop, 0, 0, cropW, cropH);
-      // Full size, the corners match the live panel's exactly (so the snapshot's own
-      // corners never show); shrunk, they stay a little rounder.
-      const scale = Math.min(pose.w / paneSize[0], pose.h / paneSize[1]);
-      gl.uniform1f(loc.radius, Math.max(RADIUS, paneRadius * scale));
+      // Held and shrunk, the corners shrink with it (but stay a little round); on the
+      // way down they become the live panel's exactly, whatever size it lands at, so
+      // the hand-over has no corner of the hub or the live panel peeking out.
+      const scale = Math.min(1, pose.w / paneSize[0], pose.h / paneSize[1]);
+      const held = Math.max(RADIUS, paneRadius * scale);
+      gl.uniform1f(loc.radius, paneRadius + (held - paneRadius) * overallLift());
       // The outline marks the held sheet: it comes with the peel and goes with the
       // press, so it isn't there to trace the landing's flutter or dissolve at the end.
       gl.uniform1f(loc.ring, overallLift());
@@ -605,10 +681,38 @@ const Mesh = (() => {
     },
 
     // Fade the sheet out over the live panel that has just reappeared under it.
-    end() {
+    // Done. `reshaped`: it landed in a spot of another shape, so the live panel looks
+    // different from the picture. Otherwise the picture matches the live panel
+    // exactly and the sheet just goes. When it doesn't match, the picture dissolves
+    // into the page's plain background, which then fades into the live panel, so the
+    // two never show at once.
+    end(reshaped = false) {
       if (!canvas) return;
-      canvas.classList.add("fading");
-      canvas.classList.remove("show");
+      cancelAnimationFrame(vanishFrame);
+      const pose = lastPose;
+      if (!reshaped || !pose || !gl || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        canvas.classList.remove("show");
+        return;
+      }
+      // It's lying flat now: no outline and no shadow around it while it vanishes,
+      // so nothing traces the live panel's edge.
+      gl.uniform1f(loc.ring, 0);
+      canvas.style.filter = "none";
+      const start = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / 1000 / VANISH_TIME);
+        gl.uniform1f(loc.vanish, t * t * (3 - 2 * t)); // eases in and out
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
+        if (t < 1) vanishFrame = requestAnimationFrame(step);
+        else {
+          vanishFrame = 0;
+          canvas.classList.add("fading"); // the plain colour fades into the live panel
+          canvas.classList.remove("show");
+        }
+      };
+      vanishFrame = requestAnimationFrame(step);
     },
   };
 })();
