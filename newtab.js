@@ -208,14 +208,7 @@ function layout() {
   (function walk(node, x, y, w, h) {
     if (node.type === "leaf") {
       slots.set(node.id, { x, y, w, h });
-      const el = paneEls.get(node.id);
-      if (drag?.active && node.id === drag.id) {
-        // The dragged tile follows the cursor; only its size tracks its slot.
-        el.style.width = `${Math.max(0, w)}px`;
-        el.style.height = `${Math.max(0, h)}px`;
-      } else {
-        place(el, x, y, w, h);
-      }
+      place(paneEls.get(node.id), x, y, w, h);
       return;
     }
     seen.add(node.id);
@@ -627,14 +620,16 @@ function closeOnBackdrop(dialog) {
 closeOnBackdrop(editor);
 
 // ---------- Drag to move ----------
-// Grab a tile by its grip: it shrinks to a small live thumbnail under the cursor and a
-// faint patch marks where it came from. Nothing else moves while you drag; a
-// labeled highlight shows what a drop will do:
-//   centre of another tile  -> "Swap"       the two trade places
-//   edge of another tile    -> "Move here"  takes that half of the tile
-//   outer edge of the hub   -> "Move here"  becomes a full-height column / full-width row
-// On drop every tile slides to its new spot. Tiles are positioned by leaf id, so no
-// site reloads. Esc (or dropping on its own spot) puts the tile back.
+// Grab a tile by its grip: it lifts off as a small sheet under the cursor and a faint
+// patch marks its spot. Rest over a target for a moment and the other tiles make room
+// right away, as if you'd dropped it there, and the patch slides to the gap it will
+// land in:
+//   centre of another tile  -> the two trade places
+//   edge of another tile    -> takes that half of the tile
+//   outer edge of the hub   -> becomes a full-height column / full-width row
+// Resting over the gap keeps that arrangement. Dropping keeps it; Esc, or dropping
+// outside the hub, slides everything back. Tiles are positioned by leaf id, so no
+// site reloads.
 
 const ANIM_MS = 260;
 const THUMB_W = 280; // max on-screen size of the held tile
@@ -642,15 +637,54 @@ const THUMB_H = 190;
 const HUB_EDGE = 40; // px band along the hub's outer edge
 const TILE_EDGE = 0.3; // outer 30% of a tile on each side
 const HUB_SHARE = 0.33; // share a tile gets when moved to the hub edge
+const LIVE_DELAY = 150; // ms resting over a target before the tiles make room
 
-let drag = null; // { id, startX, startY, grabX, grabY, active, zone }
+// { id, startX, startY, grabX, grabY, active, zone (under the cursor), applied (laid
+//   out), base (the layout before the drag) }
+let drag = null;
 let animTimer = 0;
 
-const dropPreview = document.createElement("div");
-dropPreview.id = "drop-preview";
+// The gap the held tile will land in, with a label saying so.
 const dragOrigin = document.createElement("div");
 dragOrigin.id = "drag-origin";
-split.append(dropPreview, dragOrigin);
+dragOrigin.innerHTML = '<span class="drop-label">Stick here</span>';
+split.append(dragOrigin);
+const dropLabel = dragOrigin.firstElementChild;
+
+// The gap follows the held tile: its label drifts a little its way, tilts toward it
+// and grows as it comes close, and a large radial shade sits right under the tile's
+// middle (wherever it is, inside the gap or beyond it), lighter further away.
+// x, y: the cursor, in hub pixels.
+const LABEL_DRIFT = 26; // px it can move toward the tile
+const LABEL_TILT = 7; // degrees, at most
+const LABEL_NEAR = 420; // px: it starts to grow inside this distance
+
+function leanLabel(x, y) {
+  const slot = drag && slots.get(drag.id);
+  if (!slot) return;
+  // Aim at the held tile's middle, not the cursor: it hangs from the grab point
+  // (usually near its top), shrunk to its thumbnail size.
+  const home = wiggle.homeSlot || slot;
+  const scale = wiggle.value.scale ?? 1;
+  x += (0.5 - drag.grabX) * home.w * scale;
+  y += (0.5 - drag.grabY) * home.h * scale;
+  const dx = x - (slot.x + slot.w / 2);
+  const dy = y - (slot.y + slot.h / 2);
+  const dist = Math.hypot(dx, dy) || 1;
+  const pull = Math.min(1, dist / 300); // drifts further the further the tile is
+
+  // The shade's centre: the tile's middle, in the gap's own coordinates.
+  const { style } = dragOrigin;
+  style.setProperty("--gap-x", `${(x - slot.x).toFixed(1)}px`);
+  style.setProperty("--gap-y", `${(y - slot.y).toFixed(1)}px`);
+  style.setProperty("--gap-r", `${Math.round(Math.hypot(slot.w, slot.h))}px`);
+
+  const near = Math.max(0, 1 - dist / LABEL_NEAR);
+  const tilt = Math.max(-1, Math.min(1, dx / 300)) * LABEL_TILT;
+  dropLabel.style.transform =
+    `translate(${((dx / dist) * LABEL_DRIFT * pull).toFixed(1)}px, ${((dy / dist) * LABEL_DRIFT * pull).toFixed(1)}px) ` +
+    `rotate(${tilt.toFixed(2)}deg) scale(${(1 + 0.12 * near).toFixed(3)})`;
+}
 
 function swapLeafContents(aId, bId) {
   const a = find(aId)?.node;
@@ -694,7 +728,7 @@ function zoneAt(x, y) {
 
   for (const [id, s] of slots) {
     if (x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
-    if (id === drag.id) return null; // over its own spot: drop puts it back
+    if (id === drag.id) return { kind: "own" }; // over its gap: keep the arrangement
     const rx = (x - s.x) / s.w;
     const ry = (y - s.y) / s.h;
     const sides = { left: rx, right: 1 - rx, top: ry, bottom: 1 - ry };
@@ -704,38 +738,30 @@ function zoneAt(x, y) {
   return null;
 }
 
-function zoneRect(zone) {
-  const { width: W, height: H } = split.getBoundingClientRect();
-  const base = zone.kind === "hub" ? { x: 0, y: 0, w: W, h: H } : slots.get(zone.id);
-  if (zone.kind === "swap") return { ...base };
-  const share = zone.kind === "hub" ? HUB_SHARE : 0.5;
-  const r = { ...base };
-  if (zone.side === "left") r.w = base.w * share;
-  if (zone.side === "right") { r.w = base.w * share; r.x = base.x + base.w - r.w; }
-  if (zone.side === "top") r.h = base.h * share;
-  if (zone.side === "bottom") { r.h = base.h * share; r.y = base.y + base.h - r.h; }
-  return r;
-}
-
 const sameZone = (a, b) =>
   a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id && a.side === b.side);
 
-function showPreview(zone) {
-  if (!zone) {
-    dropPreview.classList.remove("show");
-    return;
+function glide() {
+  clearTimeout(animTimer);
+  split.classList.add("animating");
+  animTimer = setTimeout(() => split.classList.remove("animating"), ANIM_MS + 60);
+}
+
+// Lay the tiles out as if the held one were dropped on `zone`, starting over from the
+// layout before the drag each time. The patch slides to the gap it would land in.
+function previewDrop(zone) {
+  drag.applied = zone;
+  tree = structuredClone(drag.base);
+  if (zone) {
+    if (zone.kind === "swap") swapLeafContents(drag.id, zone.id);
+    else dockLeaf(drag.id, zone);
   }
-  const r = zoneRect(zone);
-  if (!dropPreview.classList.contains("show")) {
-    // Appear in place instead of sliding in from the last spot.
-    dropPreview.style.transition = "none";
-    place(dropPreview, r.x, r.y, r.w, r.h);
-    dropPreview.offsetWidth; // flush styles
-    dropPreview.style.transition = "";
-  }
-  place(dropPreview, r.x, r.y, r.w, r.h);
-  dropPreview.dataset.label = zone.kind === "swap" ? "Swap" : "Move here";
-  dropPreview.classList.add("show");
+  glide();
+  render();
+  const slot = slots.get(drag.id);
+  if (slot) place(dragOrigin, slot.x, slot.y, slot.w, slot.h);
+  const box = split.getBoundingClientRect();
+  leanLabel(drag.lastX - box.left, drag.lastY - box.top);
 }
 
 // ---------- Wiggle ----------
@@ -1014,7 +1040,9 @@ function wiggleStep(now) {
 
   // The body lags behind the pivot: swing so the tile's centre trails the motion.
   // (rx, ry) points from the grab point to the tile's centre.
-  const slot = slots.get(w.pane.dataset.id) || { w: 1, h: 1 };
+  // While held it keeps the size of the spot it was picked up from, so the sheet
+  // doesn't change shape as the tiles make room; once dropped, its new spot.
+  const slot = (w.held && w.homeSlot) || slots.get(w.pane.dataset.id) || { w: 1, h: 1 };
   const rx = (0.5 - w.grabX) * slot.w;
   const ry = (0.5 - w.grabY) * slot.h;
   const len = Math.hypot(rx, ry) || 1;
@@ -1102,6 +1130,9 @@ function startDrag() {
   const scale = Math.min(1, THUMB_W / slot.w, THUMB_H / slot.h);
   pane.classList.add("drag-source");
   paintImprint(drag.image);
+  drag.base = structuredClone(tree);
+  drag.applied = null;
+  wiggle.homeSlot = { ...slot };
   wiggleStart(pane, drag.startX, drag.startY, scale);
   engageMesh(pane, drag.image, true);
   wiggleMove(drag.lastX, drag.lastY);
@@ -1112,27 +1143,26 @@ function startDrag() {
 
 function endDrag(commit) {
   if (!drag) return;
-  const { id, active, zone } = drag;
+  const current = drag;
+  clearTimeout(current.liveTimer);
+  // Dropped before the tiles made room for the target under the cursor: do it now.
+  if (commit && current.active && current.zone && !sameZone(current.zone, current.applied)) {
+    previewDrop(current.zone);
+  }
   drag = null;
   document.body.classList.remove("swapping");
-  showPreview(null);
   dragOrigin.classList.remove("show");
-  if (!active) return;
+  dropLabel.style.transform = "";
+  if (!current.active) return;
 
-  let changed = false;
-  if (commit && zone) {
-    changed = zone.kind === "swap" ? swapLeafContents(id, zone.id) : dockLeaf(id, zone);
-  }
-  if (changed) save();
+  if (commit && current.applied) save();
+  else tree = current.base; // cancelled, or nothing changed: back as it was
 
   // Let every tile (including the held one) glide to its slot.
-  clearTimeout(animTimer);
-  split.classList.add("animating");
-  const pane = paneEls.get(id);
-  pane?.classList.remove("drag-source");
+  glide();
+  paneEls.get(current.id)?.classList.remove("drag-source");
   render();
   wiggleRelease(); // springs back to full size and stops swinging as it lands
-  animTimer = setTimeout(() => split.classList.remove("animating"), ANIM_MS + 60);
 }
 
 split.addEventListener("pointerdown", (event) => {
@@ -1184,15 +1214,34 @@ split.addEventListener("pointermove", (event) => {
 
   wiggleMove(event.clientX, event.clientY);
 
+  // Rest over a new target and the tiles make room for it. Over the gap, or between
+  // tiles, nothing changes.
   const box = split.getBoundingClientRect();
+  leanLabel(event.clientX - box.left, event.clientY - box.top);
   const zone = zoneAt(event.clientX - box.left, event.clientY - box.top);
-  if (!sameZone(zone, drag.zone)) {
-    drag.zone = zone;
-    showPreview(zone);
+  if (!zone || zone.kind === "own") {
+    // Back over the gap before a pending target kicked in: forget it.
+    clearTimeout(drag.liveTimer);
+    drag.zone = drag.applied;
+    return;
   }
+  if (sameZone(zone, drag.zone)) return;
+  drag.zone = zone;
+  clearTimeout(drag.liveTimer);
+  if (sameZone(zone, drag.applied)) return;
+  const current = drag;
+  drag.liveTimer = setTimeout(() => {
+    if (drag === current && drag.active) previewDrop(zone);
+  }, LIVE_DELAY);
 });
 
-split.addEventListener("pointerup", () => endDrag(true));
+// Dropping outside the hub puts everything back.
+split.addEventListener("pointerup", (event) => {
+  const box = split.getBoundingClientRect();
+  const inside = event.clientX >= box.left && event.clientX <= box.right
+    && event.clientY >= box.top && event.clientY <= box.bottom;
+  endDrag(inside);
+});
 split.addEventListener("pointercancel", () => endDrag(false));
 split.addEventListener("lostpointercapture", () => endDrag(false));
 

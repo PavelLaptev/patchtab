@@ -23,6 +23,9 @@
   --bg-peeled: #f5f5f5; /* where it settles while the panel is held */
   --slot-fill: rgba(0, 0, 0, 0.045);
   --slot-edge: rgba(0, 0, 0, 0.07);
+  --drop-label: linear-gradient(#727272, #b8b8b8);
+  --gap-lit: rgba(255, 255, 255, 0.85); /* the gap far from the held tile */
+  --gap-shade: rgba(0, 0, 0, 0.07); /* ... and right under it */
   --imprint: 16%;
   --recede: brightness(0.93) saturate(0.9); /* the panels left lying */
   --radius: 20px;
@@ -52,6 +55,9 @@
     --bg-peeled: #0a0a0a;
     --slot-fill: rgba(255, 255, 255, 0.045);
     --slot-edge: rgba(255, 255, 255, 0.07);
+    --drop-label: linear-gradient(#5a5a5a, #343434);
+    --gap-lit: rgba(255, 255, 255, 0.07);
+    --gap-shade: rgba(0, 0, 0, 0.35);
     --imprint: 30%;
     --recede: brightness(0.72) saturate(0.85);
   }
@@ -59,12 +65,19 @@
 
 * { box-sizing: border-box; }
 
+input,
+textarea { -webkit-user-select: text; user-select: text; }
+
 html, body {
   height: 100%;
   margin: 0;
 }
 
 body {
+  /* The hub is all controls: labels, menus and cards shouldn't select on a click or
+     drag (sites in the panels are their own pages and keep selection). */
+  -webkit-user-select: none;
+  user-select: none;
   background: var(--bg);
   transition: background-color 0.45s ease;
   color: var(--text);
@@ -528,43 +541,58 @@ body.capturing .reveal { visibility: hidden !important; }
 
 #drag-origin.show { opacity: 1; }
 
-/* newtab.js tints the patch with the panel's own tone (--imprint of it,
-   mixed into the hub's colour). */
-
-/* What a drop will do: "Swap" (whole tile) or "Move here" (half / hub edge). */
-#drop-preview {
-  position: absolute;
-  z-index: 5;
+/* "Stick here", centred in the gap; it glides along with it. */
+#drag-origin {
   display: grid;
   place-items: center;
-  border: 2px solid var(--accent);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  backdrop-filter: blur(2px);
+}
+
+/* A large radial shade centred on the held tile's middle (newtab.js moves it with
+   the tile, even past the gap's edges): darkest under the tile, lit far from it. */
+#drag-origin::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle var(--gap-r, 600px) at var(--gap-x, 50%) var(--gap-y, 50%),
+    var(--gap-shade),
+    transparent 45%,
+    var(--gap-lit)
+  );
   pointer-events: none;
-  opacity: 0;
+}
+
+/* While the tiles make room, the patch glides with them to the gap it marks. */
+#split.animating #drag-origin {
   transition:
-    left 0.16s ease, top 0.16s ease, width 0.16s ease, height 0.16s ease,
-    opacity 0.12s ease;
+    opacity 0.25s ease,
+    left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-#drop-preview::after {
-  content: attr(data-label);
-  padding: 6px 12px;
+.drop-label {
+  position: relative; /* over the shading */
+  padding: 6px 14px 7px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  background: var(--drop-label);
+  color: #fff;
+  font-size: 14px;
+  line-height: 17px;
+  white-space: nowrap;
+  transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15); /* trails, a touch springy */
 }
 
-#drop-preview.show { opacity: 1; }
+/* newtab.js tints the patch with the panel's own tone (--imprint of it,
+   mixed into the hub's colour). */
 
 @media (prefers-reduced-motion: reduce) {
   .pane.drag-source,
   #split.animating .pane,
-  #drop-preview,
+  #split.animating #drag-origin,
+  .drop-label,
   .bar,
   .bar > *,
   .bar-more,

@@ -6,10 +6,10 @@ A Chrome extension that turns the new tab page into a tiled hub of live websites
 - Split any panel right or below, as many times as you like
 - Drag the gaps to resize; double-click a gap to even out both sides
 - A small handle shows in the middle of the top edge of the panel under the pointer. Rest the pointer on it and it unfolds in place into the toolbar (the site doesn't move), so the toolbar only covers the site when you ask for it: a drag grip and a menu button that unfolds change site or, in an empty panel, add site (the same field and suggestions as type-to-go), maximize, split below, split right, delete and settings
-- Drag a panel by its grip handle. It peels off the page like a sticker, bends like stiff paper while you drag it, and presses back down from the grab point outward when you drop it, its edges fluttering down like paper (a WebGL mesh drawn from a snapshot of the panel; the live site comes back once it has stuck). Chrome won't let extensions take snapshots of `chrome://newtab`, so a new tab moves itself to the extension's own address (`chrome-extension://<id>/newtab.html?hub`). The address bar shows that address instead of being empty. A labeled highlight shows the result before you drop (no site reloads):
-  - centre of another panel → **Swap**
-  - edge of another panel → **Move here** (takes that half)
-  - outer edge of the hub → **Move here** (full-height column or full-width row)
+- Drag a panel by its grip handle. It peels off the page like a sticker, bends like stiff paper while you drag it, and presses back down from the grab point outward when you drop it, its edges fluttering down like paper (a WebGL mesh drawn from a snapshot of the panel; the live site comes back once it has stuck). Chrome won't let extensions take snapshots of `chrome://newtab`, so a new tab moves itself to the extension's own address (`chrome-extension://<id>/newtab.html?hub`). The address bar shows that address instead of being empty. Rest over a target for a moment and the other panels make room right away, showing the result before you drop (no site reloads); Esc or dropping outside the hub puts them back:
+  - centre of another panel → the two swap
+  - edge of another panel → takes that half
+  - outer edge of the hub → becomes a full-height column or full-width row
   - Esc, or dropping it back on its own spot, cancels
 - Start typing anywhere on the hub (right after ⌘T works too) to search or go to a site: Enter opens it in this tab, ⌘Enter (Ctrl+Enter) in a new tab, Esc closes. Pasting works the same way. Words go to your default search engine. Sites you've visited or bookmarked that match show under the field (↑↓ to choose, and the field shows the chosen address), and the best match's site completes what you type, as in Chrome's address bar (Backspace drops the completion); they're read from Chrome on your computer, nothing is sent anywhere
 - Scrollbars are hidden inside panels (scrolling still works)
