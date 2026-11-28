@@ -22,15 +22,32 @@
   .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
   h1 { margin: 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; }
   h1 em { font-style: normal; color: #d7ff3a; }
-  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  /* One lit box behind the steps: it sits on the next step to do and travels to the
+     step you point at (not done ones), staying there after; that step's description
+     opens while the others' close. */
+  .steps { position: relative; }
+  .lit {
+    position: absolute; left: 0; right: 0; top: 0;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.08);
+    pointer-events: none;
+    transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), height 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.3s;
+  }
+  .lit.instant { transition: none; }
+  /* An invisible copy of the list, already in its final state, to measure where the
+     box should go (the real one is still animating). */
+  ol.measure { position: absolute; left: 0; right: 0; top: 0; visibility: hidden; pointer-events: none; }
+  ol.measure, ol.measure * { transition: none !important; }
+  body.finished .lit { opacity: 0; }
+  ol { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   li {
     display: grid;
     grid-template-columns: 26px 1fr;
-    gap: 2px 12px;
+    gap: 0 12px;
     padding: 10px 12px;
     border-radius: 14px;
     color: rgba(255, 255, 255, 0.55);
-    transition: background-color 0.3s, color 0.3s;
+    transition: color 0.3s;
   }
   li .tick {
     grid-row: span 2;
@@ -42,13 +59,28 @@
     transition: background-color 0.3s, border-color 0.3s, transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
   }
   li .title { font-weight: 600; }
-  li .hint { display: none; font-size: 14px; color: rgba(255, 255, 255, 0.6); }
-  li.current { background: rgba(255, 255, 255, 0.08); color: #fff; }
-  li.current .hint { display: block; }
+  li .hint {
+    interpolate-size: allow-keywords; /* so its height can open from 0 to auto */
+    display: block; height: 0; margin-top: 0; overflow: hidden; opacity: 0;
+    font-size: 14px; color: rgba(255, 255, 255, 0.6);
+    transition: height 0.32s cubic-bezier(0.32, 0.72, 0, 1), margin-top 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s;
+  }
+  li.shown { color: #fff; }
+  li.shown .hint { height: auto; margin-top: 2px; opacity: 1; transition-delay: 0s, 0s, 0.08s; }
   li.done { color: rgba(255, 255, 255, 0.4); }
   li.done .title { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.3); }
   li.done .tick { background: #d7ff3a; border-color: #d7ff3a; transform: scale(1.1); }
   li.done .tick::after { content: "✓"; }
+  /* The toolbar's own grip button, as it looks on the hub: the dark glass pill and its
+     icon (icons/drag-handle.svg, inline so the panel's picture for the sheet has it too). */
+  .grip-chip {
+    display: inline-grid; place-items: center;
+    width: 24px; height: 24px; margin: -3px 5px 0; vertical-align: middle;
+    border-radius: 9px;
+    background: rgba(30, 30, 30, 0.58);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
+  .grip-chip svg { width: 14px; height: 14px; opacity: 0.9; }
   kbd {
     display: inline-block; padding: 0 6px; border-radius: 6px;
     background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.18);
@@ -68,18 +100,21 @@
 </style>
 </head>
 <body>
-  <p class="eyebrow">Live demo · this page is the extension</p>
-  <h1 id="title">Learn it in a minute. <em>Try it here.</em></h1>
+  <p class="eyebrow">Peeli · go on, touch it</p>
+  <h1 id="title">Peel it off. <em>Stick it anywhere.</em></h1>
+  <div class="steps">
+  <div class="lit" id="lit"></div>
   <ol id="steps">
     <li data-step="stick"><span class="tick"></span><span class="title">Move this panel</span>
-      <span class="hint">Point at its top edge and grab the <kbd>⠿</kbd> handle. Drag it over panel 1: the others make room. Let go to stick it.</span></li>
+      <span class="hint">Point at its top edge and grab the <span class="grip-chip" role="img" aria-label="grip"><svg viewBox="0 0 16 16"><path d="M3 12C3.55228 12 4 12.4477 4 13C4 13.5523 3.55228 14 3 14C2.44772 14 2 13.5523 2 13C2 12.4477 2.44772 12 3 12ZM8 12C8.55228 12 9 12.4477 9 13C9 13.5523 8.55228 14 8 14C7.44772 14 7 13.5523 7 13C7 12.4477 7.44772 12 8 12ZM13 12C13.5523 12 14 12.4477 14 13C14 13.5523 13.5523 14 13 14C12.4477 14 12 13.5523 12 13C12 12.4477 12.4477 12 13 12ZM3 7C3.55228 7 4 7.44772 4 8C4 8.55228 3.55228 9 3 9C2.44772 9 2 8.55228 2 8C2 7.44772 2.44772 7 3 7ZM8 7C8.55228 7 9 7.44772 9 8C9 8.55228 8.55228 9 8 9C7.44772 9 7 8.55228 7 8C7 7.44772 7.44772 7 8 7ZM13 7C13.5523 7 14 7.44772 14 8C14 8.55228 13.5523 9 13 9C12.4477 9 12 8.55228 12 8C12 7.44772 12.4477 7 13 7ZM3 2C3.55228 2 4 2.44772 4 3C4 3.55228 3.55228 4 3 4C2.44772 4 2 3.55228 2 3C2 2.44772 2.44772 2 3 2ZM8 2C8.55228 2 9 2.44772 9 3C9 3.55228 8.55228 4 8 4C7.44772 4 7 3.55228 7 3C7 2.44772 7.44772 2 8 2ZM13 2C13.5523 2 14 2.44772 14 3C14 3.55228 13.5523 4 13 4C12.4477 4 12 3.55228 12 3C12 2.44772 12.4477 2 13 2Z" fill="#fff"/></svg></span> handle. Drag it over panel 1: the others make room. Let go to stick it.</span></li>
     <li data-step="site"><span class="tick"></span><span class="title">Fill an empty panel</span>
-      <span class="hint">Click an empty panel and pick a site. Try “clock”, “notes” or “music”.</span></li>
+      <span class="hint">Click an empty panel and pick a site. Try “clock” or “notes”.</span></li>
     <li data-step="split"><span class="tick"></span><span class="title">Split a panel</span>
       <span class="hint">Open a panel’s toolbar from its top edge and choose split right or split down.</span></li>
     <li data-step="type"><span class="tick"></span><span class="title">Just type</span>
       <span class="hint">No need to click anything: start typing and press <kbd>↵</kbd> to go.</span></li>
   </ol>
+  </div>
   <div class="foot">
     <a class="cta" id="cta" href="https://chromewebstore.google.com/" target="_blank" rel="noopener">Add to Chrome — it’s free</a>
     <button class="link" id="reset" type="button">Start over</button>
@@ -90,17 +125,43 @@
   let done = new Set();
   try { done = new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch {}
 
+  // The step the lit box is on: the last one pointed at (it stays there when the
+  // pointer leaves), else the next one to do. Once that step is done, it moves on.
+  let pointed = null;
+  const lit = document.getElementById("lit");
+  const list = document.getElementById("steps");
+
+  // The box glides (CSS transition) to where its step will be once the descriptions
+  // have finished opening and closing, measured on a hidden copy of the list that's
+  // already there.
+  function follow(instant = false) {
+    const copy = list.cloneNode(true);
+    copy.removeAttribute("id");
+    copy.classList.add("measure");
+    list.after(copy);
+    const li = copy.querySelector("li.shown");
+    if (li) {
+      lit.classList.toggle("instant", instant);
+      const box = li.getBoundingClientRect();
+      lit.style.transform = `translateY(${box.top - copy.getBoundingClientRect().top}px)`;
+      lit.style.height = `${box.height}px`;
+    }
+    copy.remove();
+  }
+
   function show() {
     const next = steps.find((li) => !done.has(li.dataset.step));
+    const shown = pointed && !done.has(pointed.dataset.step) ? pointed : next;
     for (const li of steps) {
       li.classList.toggle("done", done.has(li.dataset.step));
-      li.classList.toggle("current", li === next);
+      li.classList.toggle("shown", li === shown);
     }
+    follow(!lit.style.height); // the first time, it starts in place
     const finished = !next;
     document.body.classList.toggle("finished", finished);
     document.getElementById("title").innerHTML = finished
-      ? "You’ve got it. <em>Now make it your new tab.</em>"
-      : "Learn it in a minute. <em>Try it here.</em>";
+      ? "Nicely done. <em>Now make it yours.</em>"
+      : "Peel it off. <em>Stick it anywhere.</em>";
   }
 
   function complete(step) {
@@ -117,6 +178,19 @@
     if (msg.type === "demo-config" && msg.storeUrl) document.getElementById("cta").href = msg.storeUrl;
   });
   parent.postMessage({ type: "demo-hello" }, location.origin);
+
+  // Pointing at a step not done yet shows where to do it, on the hub: "Move this
+  // panel" brings out this panel's toolbar, "Fill an empty panel" has the empty panels
+  // offer a site, "Split a panel" opens this panel's full toolbar.
+  for (const li of steps) {
+    li.addEventListener("pointerenter", () => {
+      if (done.has(li.dataset.step)) return;
+      pointed = li;
+      show();
+      parent.postMessage({ type: "demo-hint", step: li.dataset.step }, location.origin);
+    });
+  }
+  addEventListener("resize", () => follow(true));
 
   document.getElementById("reset").addEventListener("click", () => parent.postMessage({ type: "demo-reset" }, location.origin));
 

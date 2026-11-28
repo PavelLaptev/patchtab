@@ -11,7 +11,6 @@
   const PAGES = [
     { name: "tutorial", title: "Tutorial", label: "Tutorial" },
     { name: "notes", title: "Notes: a little notes app", label: "Notes" },
-    { name: "music", title: "Music: now playing", label: "Music" },
   ];
   const labels = new Map(PAGES.map((p) => [page(p.name), p.label]));
 
@@ -49,7 +48,7 @@
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       return canvas;
     } catch (err) {
-      console.info("Split New Tab demo: no picture of this panel", err);
+      console.info("Peeli demo: no picture of this panel", err);
       return null;
     }
   }
@@ -80,9 +79,75 @@
     });
   }
 
+  // Show where a panel's grip is: its toolbar comes out of the handle with the grip
+  // lit, gives a little wiggle, and folds back a couple of seconds later (unless the
+  // pointer has moved onto it meanwhile).
+  let hinting = false;
+  function hintGrip(frame) {
+    const pane = frame?.closest(".pane");
+    const grip = pane?.querySelector(".grip");
+    if (hinting || !grip || grip.hidden || pane.classList.contains("revealed")) return;
+    hinting = true;
+    pane.classList.add("revealed", "demo-hint");
+    const wiggle = setTimeout(() => pane.classList.add("demo-wiggle"), 380); // once it's out
+    setTimeout(() => {
+      clearTimeout(wiggle);
+      pane.classList.remove("demo-hint", "demo-wiggle");
+      if (!pane.querySelector(".reveal:hover, .bar:hover, .bar.open")) pane.classList.remove("revealed");
+      hinting = false;
+    }, 2600);
+  }
+
+  // Show where splitting is: the panel's toolbar comes out of the handle and unfolds
+  // into its full menu, split right and split below lit, then folds back a couple of
+  // seconds later (unless the pointer has moved onto it; then it folds as usual).
+  function hintSplit(frame) {
+    const pane = frame?.closest(".pane");
+    const bar = pane?.querySelector(".bar");
+    const toggle = bar?.querySelector(".toggle");
+    if (hinting || !toggle || bar.classList.contains("open") || pane.classList.contains("revealed")) return;
+    hinting = true;
+    pane.classList.add("revealed", "demo-split");
+    // The menu button unfolds it the usual way, once the short toolbar is out.
+    const unfold = setTimeout(() => toggle.click(), 300);
+    setTimeout(() => {
+      clearTimeout(unfold);
+      pane.classList.remove("demo-split");
+      if (!pane.querySelector(".reveal:hover, .bar:hover")) {
+        if (bar.classList.contains("open")) toggle.click(); // folds, then hides
+        else pane.classList.remove("revealed");
+      }
+      hinting = false;
+    }, 2800);
+  }
+
+  // Show which panels are empty: each one shows what hovering it would, its number
+  // rising and "Add a site" fading in, one after another, then settles back a couple
+  // of seconds later.
+  let hintingEmpty = false;
+  function hintEmpty() {
+    const panes = [...document.querySelectorAll("#split .pane.is-empty")];
+    if (hintingEmpty || !panes.length) return;
+    hintingEmpty = true;
+    const timers = panes.map((pane, i) => setTimeout(() => pane.classList.add("demo-offer"), i * 140));
+    setTimeout(() => {
+      timers.forEach(clearTimeout);
+      for (const pane of panes) pane.classList.remove("demo-offer");
+      hintingEmpty = false;
+    }, 2600 + (panes.length - 1) * 140);
+  }
+
   addEventListener("message", (event) => {
     if (event.origin !== location.origin) return;
     const msg = event.data || {};
+    // "Move this panel" pointed at in the tutorial.
+    if (msg.type === "demo-hint" && msg.step === "stick") {
+      hintGrip([...document.querySelectorAll("#split iframe")].find((f) => f.contentWindow === event.source));
+    }
+    if (msg.type === "demo-hint" && msg.step === "site") hintEmpty();
+    if (msg.type === "demo-hint" && msg.step === "split") {
+      hintSplit([...document.querySelectorAll("#split iframe")].find((f) => f.contentWindow === event.source));
+    }
     // "Start over" from the tutorial.
     if (msg.type === "demo-reset") {
       try {
