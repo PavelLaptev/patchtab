@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Split New Tab",
+  "name": "Peeli",
   "version": "1.0.0",
-  "description": "Turns the new tab page into a two-panel hub with any two websites side by side.",
+  "description": "Your new tab as panels of the sites you use, side by side. Peel a panel off and stick it anywhere.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },

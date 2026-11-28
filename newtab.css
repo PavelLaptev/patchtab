@@ -295,6 +295,7 @@ body.swapping .bar { transition: none; }
   align-items: center;
   gap: 4px;
 }
+.bar-site { gap: 2px; } /* the site name and its clear button go together */
 
 /* Unfolding: the middle section's wrapper animates from 0 to its measured width
    (set by sizeBar in newtab.js), so the pill stretches smoothly to both sides
@@ -359,9 +360,7 @@ body.swapping .bar { transition: none; }
 .bar button.host {
   display: block;
   max-width: 180px;
-  /* 1px higher than centred: a site name is mostly lowercase, whose middle sits
-     below the line's, so a centred box puts the letters under the icons' middle. */
-  padding: 3px 6px 5px;
+  padding: 4px 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -729,6 +728,15 @@ dialog h2 {
   transform: translate(-50%, 0) scale(1);
   transition: opacity 0.12s ease, transform 0.4s var(--spring);
 }
+
+/* Enter pressed, going there in this tab: the field goes and the panels fade out
+   right away (their sites are taken out so Chrome can leave at once; newtab.js). */
+body.leaving #go {
+  opacity: 0;
+  transform: translate(-50%, 0) scale(0.97);
+  transition: opacity 0.14s ease, transform 0.2s ease;
+}
+body.leaving #split { opacity: 0; transition: opacity 0.16s ease; } /* its sites are out already */
 
 #go-input,
 #url-input {

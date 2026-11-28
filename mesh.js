@@ -572,7 +572,7 @@ const Mesh = (() => {
       try {
         if (!canvas && !setup(container)) return false;
       } catch (err) {
-        console.warn("Split New Tab: mesh unavailable", err);
+        console.warn("Peeli: mesh unavailable", err);
         return false;
       }
       const box = container.getBoundingClientRect();

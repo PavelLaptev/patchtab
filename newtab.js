@@ -90,7 +90,7 @@ async function allowFraming() {
     const tab = await chrome.tabs.getCurrent();
     if (tab?.id != null) await chrome.runtime.sendMessage({ type: "allow-tab", tabId: tab.id });
   } catch (err) {
-    console.warn("Split New Tab: could not enable framing", err);
+    console.warn("Peeli: could not enable framing", err);
   }
 }
 
@@ -159,6 +159,7 @@ function createPane(leaf) {
 }
 
 function render() {
+  if (leaving) return; // the panels' sites are out while the tab goes elsewhere
   scheduleEdgeCheck();
   const all = leaves(tree);
   const live = new Set(all.map((l) => l.id));
@@ -195,6 +196,7 @@ function render() {
     const host = pane.querySelector(".host");
     host.textContent = leaf.url ? HUB_DEMO?.label?.(leaf.url) || builtIn(leaf.url)?.title || new URL(leaf.url).host : "Add site";
     host.dataset.tip = leaf.url ? "Change site" : "Add a site";
+    pane.querySelector(".clear-btn").hidden = !leaf.url; // nothing to clear in an empty panel
 
     // Only touch src when it changed, so other panels don't reload.
     if (leaf.url && frame.dataset.src !== leaf.url) {
@@ -353,6 +355,11 @@ split.addEventListener("click", (event) => {
   switch (button.dataset.action) {
     case "edit":
       openEditor(id);
+      break;
+    case "clear": // the panel goes back to empty
+      leaf.url = "";
+      save();
+      render();
       break;
     case "reload": {
       const frame = paneEls.get(id).querySelector("iframe");
@@ -960,7 +967,7 @@ async function snapshotPane(pane) {
     return crop;
   } catch (err) {
     if (isPermissionError(err)) canSnapshot = false;
-    else console.info("Split New Tab: no snapshot, moving the panel without the sheet.", err);
+    else console.info("Peeli: no snapshot, moving the panel without the sheet.", err);
     return null;
   } finally {
     document.body.classList.remove("capturing");
@@ -1397,9 +1404,37 @@ function goTarget(raw) {
   return url ? { url } : { search: text };
 }
 
+// Going somewhere in this tab. Before Chrome even starts loading the next page it asks
+// every site in the panels whether it may leave (their "beforeunload"), each in its
+// own process, and a busy site answers late, so Enter felt slow. The panels' sites
+// are taken out first, so there's no one to ask and the next page starts at once;
+// the hub fades meanwhile. If it's still here a while later (a download, an address
+// Chrome won't open) or you come back to it, the panels go back in and reload.
+let leaving = null; // the taken-out frames, while leaving
+let leaveTimer = 0;
+function leaveHub() {
+  document.body.classList.add("leaving");
+  if (!leaving) {
+    leaving = [...split.querySelectorAll(".pane iframe")].map((frame) => [frame, frame.parentNode, frame.nextSibling]);
+    for (const [frame] of leaving) frame.remove();
+  }
+  clearTimeout(leaveTimer);
+  leaveTimer = setTimeout(stayOnHub, 6000);
+}
+function stayOnHub() {
+  clearTimeout(leaveTimer);
+  document.body.classList.remove("leaving");
+  if (!leaving) return;
+  for (const [frame, parent, next] of leaving) parent.insertBefore(frame, next); // loads again
+  leaving = null;
+  render();
+}
+addEventListener("pageshow", stayOnHub); // back from the site
+
 async function go(target, newTab) {
   announce("go", { target });
   if (HUB_DEMO?.go) return HUB_DEMO.go(target, newTab);
+  if (!newTab) leaveHub();
   const chromeApi = globalThis.chrome;
   if (target.search) {
     if (chromeApi?.search?.query) {
@@ -1429,14 +1464,34 @@ const favicon = (url) =>
 
 const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
 
-// Visited and bookmarked pages whose address or title has every word typed.
+// Recently visited pages, read once and reused while you type (refreshed after a
+// minute). Chrome's own text search of history favours old pages over sites you use
+// every day, so those come from here: "yo" finds YouTube even with older matches.
+const RECENT_PAGES = 3000;
+let recentPages = null;
+let recentAt = 0;
+function recentHistory(api) {
+  if (!api?.history?.search) return [];
+  if (!recentPages || Date.now() - recentAt > 60_000) {
+    recentAt = Date.now();
+    recentPages = api.history.search({ text: "", startTime: 0, maxResults: RECENT_PAGES }).catch(() => []);
+  }
+  return recentPages;
+}
+
+// Visited and bookmarked pages, and open tabs, whose address or title has every word typed.
 async function findPages(text, { builtIns = false } = {}) {
   const api = globalThis.chrome;
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const [visits, marks] = await Promise.all([
+  const [found, recent, tabs, marks] = await Promise.all([
     api?.history?.search?.({ text, startTime: 0, maxResults: 80 }).catch(() => []) ?? [],
+    recentHistory(api),
+    // Sites open in other tabs count as visited (their address and title are readable
+    // with the extension's site access).
+    HUB_DEMO ? [] : api?.tabs?.query?.({}).catch(() => []) ?? [],
     HUB_DEMO?.pages ?? api?.bookmarks?.search?.(text).catch(() => []) ?? [],
   ]);
+  const visits = [...found, ...recent];
   const pages = new Map();
   const add = (url, title, extra) => {
     if (!url || (!/^https?:/i.test(url) && !builtIn(url))) return;
@@ -1446,6 +1501,7 @@ async function findPages(text, { builtIns = false } = {}) {
     pages.set(url, page);
   };
   for (const v of visits) add(v.url, v.title, { visits: v.visitCount || 0, typed: v.typedCount || 0 });
+  for (const t of tabs) add(t.url, t.title, { open: true });
   for (const b of marks) add(b.url, b.title, { bookmarked: true });
   // Built-in panels match on their name: "clo" finds the clock, above any site.
   if (builtIns) {
@@ -1466,6 +1522,7 @@ async function findPages(text, { builtIns = false } = {}) {
       if (p.title.toLowerCase().includes(first)) score += 1.5;
       score += Math.log2(1 + p.visits) * 0.6 + Math.min(p.typed, 10) * 0.4;
       if (p.bookmarked) score += 2;
+      if (p.open) score += 1.5;
       score -= p.url.length / 200; // home pages before deep links
       return { ...p, score };
     })
