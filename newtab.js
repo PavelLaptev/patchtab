@@ -651,8 +651,7 @@ closeOnBackdrop(editor);
 // patch marks its spot. Rest over a target for a moment and the other tiles make room
 // right away, as if you'd dropped it there, and the patch slides to the gap it will
 // land in:
-//   centre of another tile  -> the two trade places
-//   edge of another tile    -> takes that half of the tile
+//   another tile            -> takes the half on the side nearest the pointer
 //   outer edge of the hub   -> becomes a full-height column / full-width row
 // Resting over the gap keeps that arrangement. Dropping keeps it; Esc slides
 // everything back. Tiles are positioned by leaf id, so no
@@ -662,7 +661,6 @@ const ANIM_MS = 260;
 const THUMB_W = 280; // max on-screen size of the held tile
 const THUMB_H = 190;
 const HUB_EDGE = 40; // px band along the hub's outer edge
-const TILE_EDGE = 0.3; // outer 30% of a tile on each side
 const HUB_SHARE = 0.33; // share a tile gets when moved to the hub edge
 const LIVE_DELAY = 150; // ms resting over a target before the tiles make room
 
@@ -713,16 +711,6 @@ function leanLabel(x, y) {
     `rotate(${tilt.toFixed(2)}deg) scale(${(1 + 0.12 * near).toFixed(3)})`;
 }
 
-function swapLeafContents(aId, bId) {
-  const a = find(aId)?.node;
-  const b = find(bId)?.node;
-  if (!a || !b) return false;
-  const tmp = { ...a };
-  Object.assign(a, b);
-  Object.assign(b, tmp);
-  return true;
-}
-
 // Move a leaf next to a target (or to the hub edge) by detaching it and
 // splitting the target in the dropped direction.
 function dockLeaf(id, zone) {
@@ -759,8 +747,8 @@ function zoneAt(x, y) {
     const rx = (x - s.x) / s.w;
     const ry = (y - s.y) / s.h;
     const sides = { left: rx, right: 1 - rx, top: ry, bottom: 1 - ry };
-    const [side, dist] = Object.entries(sides).sort((a, b) => a[1] - b[1])[0];
-    return dist < TILE_EDGE ? { kind: "tile", id, side } : { kind: "swap", id };
+    const [side] = Object.entries(sides).sort((a, b) => a[1] - b[1])[0];
+    return { kind: "tile", id, side };
   }
   return null;
 }
@@ -779,10 +767,7 @@ function glide() {
 function previewDrop(zone) {
   drag.applied = zone;
   tree = structuredClone(drag.base);
-  if (zone) {
-    if (zone.kind === "swap") swapLeafContents(drag.id, zone.id);
-    else dockLeaf(drag.id, zone);
-  }
+  if (zone) dockLeaf(drag.id, zone);
   glide();
   render();
   const slot = slots.get(drag.id);
