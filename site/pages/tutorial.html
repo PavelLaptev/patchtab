@@ -23,8 +23,8 @@
   h1 { margin: 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; }
   h1 em { font-style: normal; color: #d7ff3a; }
   /* One lit box behind the steps: it sits on the next step to do and travels to the
-     step you point at (not done ones), staying there after; that step's description
-     opens while the others' close. */
+     step you point at (not done ones) and back when you leave the list; that step's
+     description opens while the others' close. */
   .steps { position: relative; }
   .lit {
     position: absolute; left: 0; right: 0; top: 0;
@@ -86,7 +86,7 @@
     background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.18);
     font: 500 12px/18px system-ui, sans-serif; color: #fff;
   }
-  .foot { margin-top: auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .foot { margin-top: auto; display: flex; align-items: center; gap: 16px 26px; flex-wrap: wrap; }
   .cta {
     display: inline-flex; align-items: center; gap: 8px;
     padding: 12px 20px 13px; border-radius: 999px;
@@ -100,8 +100,8 @@
 </style>
 </head>
 <body>
-  <p class="eyebrow">Peeli · go on, touch it</p>
-  <h1 id="title">Peel it off. <em>Stick it anywhere.</em></h1>
+  <p class="eyebrow">Peeli · a new tab extension</p>
+  <h1 id="title">Your favourite sites, <em>side by side.</em></h1>
   <div class="steps">
   <div class="lit" id="lit"></div>
   <ol id="steps">
@@ -125,8 +125,7 @@
   let done = new Set();
   try { done = new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch {}
 
-  // The step the lit box is on: the last one pointed at (it stays there when the
-  // pointer leaves), else the next one to do. Once that step is done, it moves on.
+  // The step the lit box is on: the one pointed at, else the next one to do.
   let pointed = null;
   const lit = document.getElementById("lit");
   const list = document.getElementById("steps");
@@ -161,7 +160,7 @@
     document.body.classList.toggle("finished", finished);
     document.getElementById("title").innerHTML = finished
       ? "Nicely done. <em>Now make it yours.</em>"
-      : "Peel it off. <em>Stick it anywhere.</em>";
+      : "Your favourite sites, <em>side by side.</em>";
   }
 
   function complete(step) {
@@ -181,15 +180,45 @@
 
   // Pointing at a step not done yet shows where to do it, on the hub: "Move this
   // panel" brings out this panel's toolbar, "Fill an empty panel" has the empty panels
-  // offer a site, "Split a panel" opens this panel's full toolbar.
-  for (const li of steps) {
-    li.addEventListener("pointerenter", () => {
-      if (done.has(li.dataset.step)) return;
-      pointed = li;
-      show();
-      parent.postMessage({ type: "demo-hint", step: li.dataset.step }, location.origin);
-    });
+  // offer a site, "Split a panel" opens this panel's full toolbar. Off the list, the
+  // box goes back to the next step still to do.
+  //
+  // Only real pointer moves count. A description opening or closing changes the
+  // list's height under a still pointer, and the browser's hover events would then
+  // pick another step, which changes the height again: the box kept jumping.
+  let hinted = null; // the step whose hint was last asked for
+
+  function point(li) {
+    if (li && done.has(li.dataset.step)) {
+      // A done step keeps the box where it is and only ends the hint that's playing.
+      if (hinted !== li) parent.postMessage({ type: "demo-hint", step: li.dataset.step, done: true }, location.origin);
+      hinted = li;
+      return;
+    }
+    if (li === pointed) return;
+    pointed = li;
+    show();
+    if (li && hinted !== li) parent.postMessage({ type: "demo-hint", step: li.dataset.step }, location.origin);
+    hinted = li;
   }
+
+  // Off the whole list the box waits a moment before going back, so brushing past
+  // its edge, or a description closing out from under the pointer, doesn't send it off.
+  const RETURN_MS = 450;
+  let returnTimer = 0;
+  function leaveSoon() {
+    if (returnTimer || !pointed) return;
+    returnTimer = setTimeout(() => { returnTimer = 0; point(null); }, RETURN_MS);
+  }
+
+  addEventListener("pointermove", (event) => {
+    const li = event.target.closest?.("li[data-step]");
+    const inList = !!event.target.closest?.("#steps");
+    if (li || inList) { clearTimeout(returnTimer); returnTimer = 0; } // between steps: stay
+    if (li) point(li);
+    else if (!inList) leaveSoon();
+  });
+  document.documentElement.addEventListener("pointerleave", leaveSoon); // out of the panel
   addEventListener("resize", () => follow(true));
 
   document.getElementById("reset").addEventListener("click", () => parent.postMessage({ type: "demo-reset" }, location.origin));
