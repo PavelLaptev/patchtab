@@ -54,6 +54,10 @@ python3 -m http.server 4818
 
 It can be published as is, for example with GitHub Pages serving the repository root.
 
+## Publishing
+
+`scripts/package.sh` builds the zip for the Chrome Web Store (`dist/peeli-<version>.zip`): only the extension's own files, without the website, this README or the dev hot reload. What to fill in on the store (description, permission reasons, privacy answers) is in [STORE.md](STORE.md); the privacy policy is [PRIVACY.md](PRIVACY.md).
+
 ## Known limits
 
 - Some sign-in flows (e.g. "Sign in with Google") refuse to run inside a frame. Sign in once in a normal tab, then reload the panel.
