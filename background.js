@@ -1,6 +1,6 @@
 // Many sites send X-Frame-Options / CSP frame-ancestors, which stops them
 // loading inside an iframe. This strips those headers, but only for frames
-// inside tabs that are currently showing the split new tab page, so normal
+// inside tabs that are currently showing the hub (Peeli's new tab page), so normal
 // browsing keeps its clickjacking protection.
 
 const RULE_ID = 1;
@@ -44,7 +44,7 @@ function updateTabs(change) {
       const next = change(tabs);
       if (next) await applyRule(next);
     })
-    .catch((err) => console.error("Split New Tab:", err));
+    .catch((err) => console.error("Peeli:", err));
   return queue;
 }
 
@@ -68,6 +68,6 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (!stillOnHub) removeTab(tabId);
 });
 
-// Session rules survive service-worker restarts but not browser restarts.
-chrome.runtime.onStartup.addListener(() => applyRule([]));
-chrome.runtime.onInstalled.addListener(() => applyRule([]));
+// No reset on startup/install: session rules and storage.session are already
+// cleared on browser restart and extension reload. Resetting here raced with
+// hub tabs registering themselves at the same moment and wiped their rule.

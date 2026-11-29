@@ -1,14 +1,32 @@
 {
   "manifest_version": 3,
-  "name": "Split New Tab",
+  "name": "Peeli",
   "version": "1.0.0",
-  "description": "Turns the new tab page into a two-panel hub with any two websites side by side.",
+  "description": "Your new tab as panels of the sites you use, side by side. Peel a panel off and stick it anywhere.",
+  "icons": {
+    "16": "icons/peeli/icon-16.png",
+    "32": "icons/peeli/icon-32.png",
+    "48": "icons/peeli/icon-48.png",
+    "128": "icons/peeli/icon-128.png"
+  },
   "chrome_url_overrides": {
     "newtab": "newtab.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
   },
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["storage", "declarativeNetRequest"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["frame.js"],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": ["storage", "declarativeNetRequest", "search", "history", "bookmarks", "favicon"],
   "host_permissions": ["<all_urls>"]
 }

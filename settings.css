@@ -1,0 +1,74 @@
+/* The settings list, used on the new tab page (in a dialog) and on the options page.
+   Colours come from the page's tokens: --text, --muted, --field, --accent, --accent-text. */
+
+.settings {
+  display: grid;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.setting + .setting { border-top: 1px solid var(--line); }
+div.setting { cursor: default; }
+
+.setting-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.setting-title { color: var(--text); font-size: 14px; }
+.setting-detail { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+
+/* A switch, drawn from a plain checkbox so it keeps the native keyboard and labels. */
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 22px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--field-strong);
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(14px); background: var(--accent-text); }
+.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.setting-button {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.setting-button:hover { background: var(--field-strong); }
+.setting-button:disabled { color: var(--muted); cursor: default; }
+.setting-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch::after { transition: none; }
+}

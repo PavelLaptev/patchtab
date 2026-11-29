@@ -1,0 +1,70 @@
+# Chrome Web Store listing
+
+What to paste into the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) for Peeli. Build the package with `scripts/package.sh` (it writes `dist/peeli-<version>.zip`).
+
+## Package
+
+- **File:** `dist/peeli-1.0.0.zip`
+- **Version:** from `manifest.json` (bump it for every new upload)
+
+## Store listing
+
+**Name:** Peeli (from the manifest)
+
+**Summary** (from the manifest, 132 characters at most):
+Your new tab as panels of the sites you use, side by side. Peel a panel off and stick it anywhere.
+
+**Description:**
+
+Peeli turns your new tab into panels of the sites you use every day, side by side and live: your inbox next to your calendar, a doc next to its notes, music in the corner.
+
+• Your sites, side by side. Each panel holds a real, working site. Pick one for every panel and Peeli remembers your layout.
+• Peel it off, stick it anywhere. Grab a panel by its handle and drag it; the others make room as you move it. Let go and it sticks.
+• Split any panel in two. Open a panel's menu to split it right or below, maximise it, or clear it.
+• Just type. Start typing anywhere on the page to search or go to a site. Sites you visit often, have bookmarked or have open come up first.
+• A built-in clock. Type "clock" when picking a site for a panel.
+• Make it yours. Turn suggestions, animations and keyboard hints on or off, or start over with fresh panels.
+
+No account, no tracking. Your history and bookmarks are only read on your computer to suggest sites, and never leave it.
+
+Some sites don't allow being shown inside another page, and a few sign-in pages (like "Sign in with Google") only work in a normal tab: sign in there once, then reload the panel.
+
+**Category:** Productivity → Workflow & Planning
+**Language:** English
+
+**Graphics:**
+- Store icon: `icons/peeli/icon-128.png`
+- Screenshots (1280×800, no transparency): `peeli-1.png` … `peeli-5.png` from the slides
+- Small promo tile (440×280): not made yet
+
+**Links:**
+- Homepage: https://github.com/PavelLaptev/peeli (once public) or the website
+- Support: https://github.com/PavelLaptev/peeli/issues
+
+## Privacy practices
+
+**Single purpose:**
+Peeli replaces the new tab page with the user's chosen websites shown side by side in panels, which they can rearrange, split and search from.
+
+**Permission justifications:**
+
+| Permission | Why |
+| --- | --- |
+| `storage` | Saves the user's panel layout (the address of the site in each panel) and their settings on their computer. |
+| `declarativeNetRequest` | Many sites send `X-Frame-Options` or a `Content-Security-Policy` `frame-ancestors` header, which stops them loading in a panel. Peeli removes those two response headers only for sub-frames inside tabs that are currently showing the Peeli new tab (a session rule limited to those tab IDs, removed as soon as the tab goes elsewhere or closes). Normal browsing keeps the headers. |
+| `search` | Words typed into Peeli's search field are searched with the user's default search engine through `chrome.search.query`, as in the address bar. |
+| `history` | While the user types, Peeli suggests matching sites they've visited, like the address bar. Read locally, only while typing; never stored by Peeli or sent anywhere. Can be turned off in Settings. |
+| `bookmarks` | The same suggestions include matching bookmarks. Read locally, never sent. |
+| `favicon` | Shows each suggested site's icon from Chrome's own favicon cache. |
+| Host permission `<all_urls>` | The sites in panels can be any site the user picks, so: the header rule above needs host access to them; the content script `frame.js` hides scrollbars inside panels (it exits at once in any page that isn't inside a Peeli panel); `chrome.tabs.captureVisibleTab` takes a picture of Peeli's own new tab page for the drag animation (`activeTab` can't be used on the new tab page); and open tabs' titles and addresses are read for suggestions. |
+
+**Remote code:** No. All code is in the package.
+
+**Data usage** (what the form calls collecting):
+Peeli doesn't send any user data off the computer. It reads web history (history, bookmarks, open tabs' addresses and titles) on the device to show suggestions. If you're unsure, tick **Web history** and explain it's only read locally for suggestions; then certify all three statements (not sold, not used for unrelated purposes, not used for creditworthiness).
+
+**Privacy policy URL:** a public address for `PRIVACY.md`, for example https://github.com/PavelLaptev/peeli/blob/main/PRIVACY.md once the repo is public and merged, or a page on the website.
+
+## After it's approved
+
+Put the listing's address in `site/demo.js` (`CHROME_STORE_URL`) and the tutorial's "Add to Chrome" link (`site/pages/tutorial.html`).

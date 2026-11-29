@@ -1,15 +1,33 @@
 :root {
+  /* A springy ease (damped spring, about 20% overshoot) for things that pop in. */
+  --spring: linear(0, 0.068, 0.235, 0.451, 0.672, 0.87, 1.026, 1.132, 1.189, 1.205, 1.19, 1.155, 1.111, 1.065, 1.025, 0.994, 0.972, 0.961, 0.958, 0.961, 0.968, 0.978, 0.987, 0.995, 1.002, 1.006, 1.008, 1.009, 1.008, 1.006, 1);
   --bg: #ffffff;
   --panel: #d9d9d9;
+  /* An empty panel: a soft light from near the top, a faint shade along the bottom. */
+  --empty-light: #fafafa;
+  --empty-dark: #ebebeb;
+  --empty-shade: rgba(0, 0, 0, 0.04);
+  --empty-num: #a2a2a2;
+  --empty-hint: #ababab;
   --text: #111111;
   --muted: #6b6b6b;
-  --bar-bg: rgba(255, 255, 255, 0.92);
-  --bar-border: rgba(0, 0, 0, 0.08);
   --accent: #111111;
   --accent-text: #ffffff;
   --dialog-bg: #ffffff;
   --field: #f2f2f2;
+  --field-strong: #dcdcdc;
+  --line: rgba(0, 0, 0, 0.08);
   --handle: rgba(0, 0, 0, 0.18);
+  --pane-edge: rgba(0, 0, 0, 0.12);
+  --bg-dip: #e2e2e2; /* the hub's first reaction to a panel peeling off */
+  --bg-peeled: #f5f5f5; /* where it settles while the panel is held */
+  --slot-fill: rgba(0, 0, 0, 0.045);
+  --slot-edge: rgba(0, 0, 0, 0.07);
+  --drop-label: linear-gradient(#727272, #b8b8b8);
+  --gap-lit: rgba(255, 255, 255, 0.85); /* the gap far from the held tile */
+  --gap-shade: rgba(0, 0, 0, 0.07); /* ... and right under it */
+  --imprint: 16%;
+  --recede: brightness(0.93) saturate(0.9); /* the panels left lying */
   --radius: 20px;
   color-scheme: light dark;
 }
@@ -18,19 +36,37 @@
   :root {
     --bg: #0f0f0f;
     --panel: #262626;
+    --empty-light: #262626;
+    --empty-dark: #1a1a1a;
+    --empty-shade: rgba(0, 0, 0, 0.3);
+    --empty-num: #6e6e6e;
+    --empty-hint: #666666;
     --text: #f2f2f2;
     --muted: #9a9a9a;
-    --bar-bg: rgba(30, 30, 30, 0.92);
-    --bar-border: rgba(255, 255, 255, 0.1);
     --accent: #f2f2f2;
     --accent-text: #111111;
     --dialog-bg: #1c1c1c;
     --field: #2a2a2a;
+    --field-strong: #3a3a3a;
+    --line: rgba(255, 255, 255, 0.08);
     --handle: rgba(255, 255, 255, 0.25);
+    --pane-edge: rgba(255, 255, 255, 0.08);
+    --bg-dip: #030303;
+    --bg-peeled: #0a0a0a;
+    --slot-fill: rgba(255, 255, 255, 0.045);
+    --slot-edge: rgba(255, 255, 255, 0.07);
+    --drop-label: linear-gradient(#5a5a5a, #343434);
+    --gap-lit: rgba(255, 255, 255, 0.07);
+    --gap-shade: rgba(0, 0, 0, 0.35);
+    --imprint: 30%;
+    --recede: brightness(0.72) saturate(0.85);
   }
 }
 
 * { box-sizing: border-box; }
+
+input,
+textarea { -webkit-user-select: text; user-select: text; }
 
 html, body {
   height: 100%;
@@ -38,7 +74,12 @@ html, body {
 }
 
 body {
+  /* The hub is all controls: labels, menus and cards shouldn't select on a click or
+     drag (sites in the panels are their own pages and keep selection). */
+  -webkit-user-select: none;
+  user-select: none;
   background: var(--bg);
+  transition: background-color 0.45s ease;
   color: var(--text);
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   padding: 8px;
@@ -57,18 +98,67 @@ body {
 .pane {
   position: absolute;
   border-radius: var(--radius);
-  background: var(--panel);
   overflow: hidden;
   isolation: isolate; /* keeps the rounded clip on the iframe */
   container-type: size;
+  transition: filter 0.45s ease;
 }
+
+/* Peeling a panel off: the hub and the panels left lying dim a little and settle
+   back once it's down, so the lifted one stands out. */
+body.swapping {
+  background-color: var(--bg-peeled);
+  animation: hub-peel 0.9s ease-out;
+}
+/* A quick dip to grey as the panel lifts, then an ease back up to light grey. */
+@keyframes hub-peel {
+  from { background-color: var(--bg); }
+  22% { background-color: var(--bg-dip); }
+  to { background-color: var(--bg-peeled); }
+}
+body.swapping .pane:not(.drag-source) { filter: var(--recede); }
+
+/* The panel's backdrop sits 1px inside the rounded edge. Chrome smooths the clip of
+   the site (its own layer) and of anything painted under it separately, so a
+   backdrop that reached the edge would show as a thin light arc around the corners. */
+.pane::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: inherit; /* follows the panel's radius, also while it's dragged */
+  background: var(--panel);
+}
+
+.pane:not(.is-empty)::before { background: #fff; } /* behind sites that have none */
+
+.pane.is-empty::before {
+  background: radial-gradient(ellipse 122% 122% at 43.5% 8.6%, var(--empty-light), var(--empty-dark));
+  box-shadow: inset 0 -9px 34px var(--empty-shade);
+}
+
+/* A hairline around panels whose edges are about the hub's colour (newtab.js
+   checks and adds .blends), so two white sites side by side, or a white site on the
+   white hub, still show where one panel ends. Drawn over the site. */
+.pane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--pane-edge);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.pane.blends:not(.is-empty)::after { opacity: 1; } /* empty cards have their own shading */
 
 .pane iframe {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
-  background: #fff;
+  background: transparent;
 }
 
 .pane.is-empty iframe { display: none; }
@@ -80,34 +170,41 @@ body {
   width: 100%;
   border: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--empty-num);
   font: inherit;
   cursor: pointer;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .pane.is-empty .empty { display: flex; }
 
+/* Idle: just the number. Hover: it rises a little and "Add a site" fades in under it. */
 .empty .num {
-  font-size: clamp(32px, 4.4vw, 72px);
+  font-size: 52px;
   font-weight: 400;
-  line-height: 1;
+  line-height: normal;
+  transition: transform 0.25s ease;
 }
 
 .empty .hint {
-  color: var(--muted);
+  color: var(--empty-hint);
+  font-size: 14px;
+  line-height: normal;
   opacity: 0;
   transform: translateY(-4px);
-  transition: opacity 0.2s, transform 0.2s;
+  transition: opacity 0.2s ease, transform 0.25s ease;
 }
+
+.empty:hover .num,
+.empty:focus-visible .num { transform: translateY(-11px); }
 
 .empty:hover .hint,
 .empty:focus-visible .hint {
   opacity: 1;
-  transform: none;
+  transform: translateY(-11px);
 }
 
 .empty:focus-visible {
@@ -116,111 +213,234 @@ body {
   border-radius: var(--radius);
 }
 
-/* ---------- Hover toolbar ---------- */
+/* ---------- Toolbar ----------
+   Frosted pill (Figma "Frame 5"). Folded: grip + menu button. Unfolded:
+   grip | site, maximize, split, close | chevron. Same dark glass in light and dark mode.
+
+   It doesn't show on any hover, so it never sits on a site's own buttons by surprise.
+   Over a panel, the toolbar shows squashed into a small handle on the top edge.
+   Resting the pointer on the handle (newtab.js adds .revealed) unfolds it in place
+   into the folded toolbar; the site doesn't move. */
 
 .bar {
+  --glass-tint: rgba(30, 30, 30, 0.58); /* dark enough that white icons hold up over white sites */
+  --glass-fill: rgba(255, 255, 255, 0.1); /* button hover: the component's hidden fill */
+  --glass-ease: cubic-bezier(0.32, 0.72, 0, 1);
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 4px;
+  left: 50%;
+  translate: -50% 0; /* centred on the panel; grows to both sides as it unfolds */
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--bar-bg);
-  border: 1px solid var(--bar-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-  backdrop-filter: blur(8px);
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(120, 120, 120, 0.9); /* the handle: mid grey reads on light and dark sites */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); /* keeps its edge on dark sites */
+  backdrop-filter: blur(12px);
+  color: #fff;
   opacity: 0;
-  transform: translateY(-4px);
+  transform: scale(0.6, 0.14); /* a 36px bar becomes a ~5px handle */
+  transform-origin: 50% 0;
+  /* Corners that come out round once squashed: 2.5px each way after the scale above
+     (2.5 / 0.6 across, half the height down). */
+  border-radius: calc(2.5px / 0.6) / 50%;
   pointer-events: none;
-  transition: opacity 0.15s, transform 0.15s;
+  transition:
+    opacity 0.18s ease,
+    transform 0.34s var(--glass-ease),
+    border-radius 0.34s var(--glass-ease),
+    background-color 0.24s ease;
 }
+/* Every item but the unfolding section, whose own transition animates its width. */
+.bar > :not(.bar-more) { opacity: 0; transition: opacity 0.1s ease; }
 
-/* The page can't always see the pointer over a cross-origin iframe,
-   so a thin strip along the top edge reliably reveals the controls. */
+.pane:hover .bar { opacity: 1; } /* the handle */
+body.swapping .bar { transition: none; }
+
+/* Invisible hover target around the handle (the handle itself is only a few px tall).
+   It sits over the middle of the site's top edge, where the toolbar comes out. */
 .reveal {
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
+  left: 50%;
+  translate: -50% 0;
+  width: 88px;
+  height: 16px;
   z-index: 1;
 }
+/* Unfolded, the target grows to cover the whole short toolbar, so the pointer stays
+   on the hub while the toolbar grows under it. Hiding it instead would hand the
+   pointer to the site for a moment, which folded the toolbar and unfolded it again. */
+.pane.revealed .reveal { height: 44px; }
 
-.pane:hover .bar,
-.reveal:hover + .bar,
-.bar:hover,
-.bar:focus-within {
+.pane.revealed .bar,
+.bar:has(:focus-visible),
+.bar.open {
   opacity: 1;
   transform: none;
+  border-radius: 14px;
+  background-color: var(--glass-tint);
   pointer-events: auto;
 }
-
-/* Empty panels show the controls all the time, a bit quieter. */
-.pane.is-empty .bar {
-  opacity: 0.55;
-  transform: none;
-  pointer-events: auto;
+.pane.revealed .bar > :not(.bar-more),
+.bar:has(:focus-visible) > :not(.bar-more),
+.bar.open > :not(.bar-more) {
+  opacity: 1;
+  transition: opacity 0.2s ease 0.1s;
 }
-.pane.is-empty .bar:hover,
-.pane.is-empty .bar:focus-within { opacity: 1; }
 
-.pane.is-empty .needs-url { display: none; }
-
-.bar button.host {
-  display: block;
-  width: auto;
-  max-width: 180px;
-  padding: 0 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 12px/26px system-ui, -apple-system, sans-serif;
-  color: var(--muted);
+.bar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-.bar button.host:hover { color: var(--text); }
-.pane.is-empty .bar button.host { display: none; }
+.bar-site { gap: 2px; } /* the site name and its clear button go together */
 
-.bar .sep {
-  width: 1px;
-  height: 16px;
-  margin: 0 3px;
-  background: var(--bar-border);
+/* Unfolding: the middle section's wrapper animates from 0 to its measured width
+   (set by sizeBar in newtab.js), so the pill stretches smoothly to both sides
+   (it's centred on the panel). Folded, the grip and menu button sit 4px apart;
+   unfolded, every item is 8px apart. */
+.bar .grip { margin-right: 4px; }
+
+.bar-more {
+  width: 0;
+  overflow: clip;
+  transition: width 0.38s var(--glass-ease);
 }
+/* Once fully open, stop clipping so tooltips can show. */
+.bar.open.settled .bar-more { overflow: visible; }
+
+.bar-more-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  padding: 0 8px 0 4px;
+  opacity: 0;
+  filter: blur(4px);
+  transition: opacity 0.16s ease, filter 0.2s ease;
+}
+.bar.open .bar-more-inner {
+  opacity: 1;
+  filter: none;
+  transition: opacity 0.24s ease 0.08s, filter 0.3s ease 0.06s;
+}
+
+.bar-divider { flex: none; }
+
+/* Single panel: no grip, so no divider after it either. */
+.grip[hidden] + .bar-more .bar-divider:first-child { display: none; }
 
 .bar button {
   position: relative;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
+  flex: none;
+  padding: 4px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
-  color: var(--text);
+  color: #fff;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
 
 .bar button[hidden] { display: none; }
-.bar button:hover { background: var(--field); }
-.bar button[data-action="close"]:hover { color: #d33; }
-.bar svg { width: 14px; height: 14px; }
+
+.bar button:hover,
+.bar button:focus-visible,
+.bar .max-btn.active {
+  background: var(--glass-fill);
+  backdrop-filter: blur(4px);
+}
+.bar button:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.6); outline-offset: -1.5px; }
+.bar button img { display: block; opacity: 0.9; pointer-events: none; }
+
+.bar button.host {
+  display: block;
+  max-width: 180px;
+  padding: 4px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px/16px Inter, system-ui, -apple-system, sans-serif;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* "Add site" in an empty panel: dimmer than a site name. Each time the toolbar
+   unfolds, a soft light sweeps through the letters a couple of times, then it stays muted. */
+.pane.is-empty .bar button.host {
+  color: transparent;
+  background-image: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0.5) 0 35%,
+    rgba(255, 255, 255, 1) 50%,
+    rgba(255, 255, 255, 0.5) 65% 100%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-position: 100% 0, 0 0;
+}
+.pane.is-empty .bar.open button.host {
+  animation: host-shimmer 2s ease-in-out 0.3s 2 backwards;
+}
+/* On hover it reads as clearly as a site name, on the usual hover fill. */
+.pane.is-empty .bar button.host:hover,
+.pane.is-empty .bar button.host:focus-visible {
+  color: rgba(255, 255, 255, 0.9);
+  background: var(--glass-fill);
+  animation: none;
+}
+@keyframes host-shimmer {
+  from { background-position: 100% 0, 0 0; }
+  to { background-position: 0 0, 0 0; }
+}
+
+/* Delete turns red on hover: a red tint behind a red bin, faded in over the white one. */
+.bar button.danger img { grid-area: 1 / 1; transition: opacity 0.15s ease; }
+.bar button.danger::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  background: #ff6b61;
+  -webkit-mask: url(icons/bin.svg) center / 16px 16px no-repeat;
+  mask: url(icons/bin.svg) center / 16px 16px no-repeat;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.bar button.danger:hover,
+.bar button.danger:focus-visible { background: rgba(255, 69, 58, 0.22); }
+.bar button.danger:hover::before,
+.bar button.danger:focus-visible::before { opacity: 1; }
+.bar button.danger:hover img,
+.bar button.danger:focus-visible img { opacity: 0; }
+
+/* Menu icon turns into the fold chevron. */
+.toggle img {
+  grid-area: 1 / 1;
+  transition: opacity 0.2s ease, transform 0.38s var(--glass-ease);
+}
+.toggle .i-chevron { opacity: 0; transform: rotate(-90deg) scale(0.6); }
+.bar.open .toggle .i-menu { opacity: 0; transform: rotate(90deg) scale(0.6); }
+.bar.open .toggle .i-chevron { opacity: 1; transform: none; }
 
 /* Tooltips */
 .bar [data-tip]::after {
   content: attr(data-tip);
   position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  top: calc(100% + 10px);
+  left: 50%;
+  translate: -50% 0; /* centred under its button */
   padding: 5px 8px;
-  border-radius: 7px;
-  background: var(--dialog-bg);
-  color: var(--text);
-  border: 1px solid var(--bar-border);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  border-radius: 8px;
+  background: rgba(30, 30, 30, 0.82);
+  color: #fff;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
   font: 12px/1.2 system-ui, -apple-system, sans-serif;
   white-space: nowrap;
   opacity: 0;
@@ -229,10 +449,164 @@ body {
   transition: opacity 0.12s 0.25s, transform 0.12s 0.25s;
 }
 
+/* Warm (a tip has just shown): the next one shows and the last one goes at once. */
+.bar.tips-warm [data-tip]::after { transition-delay: 0s; }
+
 .bar [data-tip]:hover::after,
-.bar [data-tip]:focus-visible::after {
+.bar:not(:hover) [data-tip]:focus-visible::after { /* a focused button's tip gives way to the hovered one */
   opacity: 1;
   transform: none;
+}
+
+/* ---------- Drag to move ---------- */
+
+.bar .grip { cursor: grab; touch-action: none; }
+
+body.swapping,
+body.swapping * { cursor: grabbing !important; user-select: none; }
+body.swapping iframe,
+body.swapping .divider { pointer-events: none; }
+body.swapping .bar { opacity: 0 !important; }
+
+/* The held tile: keeps its real size (so the site doesn't re-layout) and is scaled
+   down to a thumbnail around the grab point. It follows the cursor without delay;
+   the wiggle springs in newtab.js drive its scale and swing (inline transform). */
+.pane.drag-source {
+  z-index: 6;
+  border-radius: calc(14px / var(--drag-scale, 1));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), 0 0 0 calc(2px / var(--drag-scale, 1)) var(--accent);
+  transition: box-shadow 0.2s ease;
+}
+
+/* Still wiggling after the drop: on top of the others while it lands, and the
+   springs own the transform, so CSS only animates the slide to its slot. */
+.pane.wiggling { z-index: 6; }
+#split.animating .pane.wiggling {
+  transition:
+    left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-radius 0.26s ease,
+    box-shadow 0.26s ease;
+}
+
+/* Lifted without the sheet (fancy animations off): the springs move it all the way,
+   landing included, so its own spot changes without a CSS slide. */
+#split.animating .pane.lifted,
+.pane.lifted {
+  border-radius: calc(var(--radius) / var(--drag-scale, 1));
+  transition: box-shadow 0.26s ease;
+  will-change: transform;
+}
+
+/* After a drop, every tile glides to its new slot. Off the rest of the time so
+   divider dragging and window resizing stay instant. */
+#split.animating .pane {
+  transition:
+    left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-radius 0.26s ease,
+    box-shadow 0.26s ease,
+    filter 0.45s ease;
+}
+
+/* Bendable snapshot of the held tile (mesh.js), drawn over everything while the
+   live tile is hidden underneath. Fades out over the live tile once it has landed. */
+/* Over the whole window, not just the hub, so a sheet growing as it rises near the
+   hub's edge isn't cut off there. */
+#mesh-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  filter: drop-shadow(0 24px 36px rgba(0, 0, 0, 0.38));
+}
+#mesh-layer.show { opacity: 1; }
+#mesh-layer.fading { transition: opacity 0.2s ease; } /* the page colour fading into the live panel */
+.pane.meshed { visibility: hidden; }
+body.capturing .bar,
+body.capturing .reveal { visibility: hidden !important; }
+
+/* Where the held tile came from: a faint patch, like the backing sheet a
+   sticker was peeled from. */
+#drag-origin {
+  position: absolute;
+  z-index: 3;
+  border-radius: var(--radius);
+  background: var(--slot-fill);
+  box-shadow: inset 0 0 0 1px var(--slot-edge); /* a hairline rim */
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+#drag-origin.show { opacity: 1; }
+
+/* "Stick here", centred in the gap; it glides along with it. */
+#drag-origin {
+  display: grid;
+  place-items: center;
+}
+
+/* A large radial shade centred on the held tile's middle (newtab.js moves it with
+   the tile, even past the gap's edges): darkest under the tile, lit far from it. */
+#drag-origin::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle var(--gap-r, 600px) at var(--gap-x, 50%) var(--gap-y, 50%),
+    var(--gap-shade),
+    transparent 45%,
+    var(--gap-lit)
+  );
+  pointer-events: none;
+}
+
+/* While the tiles make room, the patch glides with them to the gap it marks. */
+#split.animating #drag-origin {
+  transition:
+    opacity 0.25s ease,
+    left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.drop-label {
+  position: relative; /* over the shading */
+  padding: 6px 14px 7px;
+  border-radius: 999px;
+  background: var(--drop-label);
+  color: #fff;
+  font-size: 14px;
+  line-height: 17px;
+  white-space: nowrap;
+  transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15); /* trails, a touch springy */
+}
+
+/* newtab.js tints the patch with the panel's own tone (--imprint of it,
+   mixed into the hub's colour). */
+
+@media (prefers-reduced-motion: reduce) {
+  .pane.drag-source,
+  #split.animating .pane,
+  #split.animating #drag-origin,
+  .drop-label,
+  .bar,
+  .bar > *,
+  .bar-more,
+  .bar-more-inner,
+  .toggle img { transition: none !important; }
+  body.swapping { animation: none; }
 }
 
 /* Maximized panel fills the whole hub; the rest stay loaded but hidden. */
@@ -247,8 +621,7 @@ body {
 }
 
 @container (max-width: 320px) {
-  .bar button.host,
-  .bar .sep { display: none; }
+  .bar button.host { display: none; }
 }
 
 /* ---------- Dividers ---------- */
@@ -305,27 +678,6 @@ dialog h2 {
   font-weight: 600;
 }
 
-#url-input {
-  width: 100%;
-  height: 38px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: var(--field);
-  color: var(--text);
-  font: inherit;
-  outline: none;
-}
-
-#url-input:focus { border-color: var(--accent); }
-#url-input[aria-invalid="true"] { border-color: #d33; }
-
-.error {
-  margin: 6px 0 0;
-  color: #d33;
-  font-size: 12px;
-}
-
 .actions {
   display: flex;
   align-items: center;
@@ -349,3 +701,249 @@ dialog h2 {
 .actions .primary { background: var(--accent); color: var(--accent-text); }
 .actions .ghost { background: transparent; color: var(--muted); padding: 0 6px; }
 .actions .ghost:hover { color: var(--text); }
+
+/* ---------- Type to go ---------- */
+/* Start typing anywhere on the hub (or right after ⌘T) to search or go to a site.
+   The field is always focusable but stays invisible until it has text. */
+
+#go {
+  position: fixed;
+  top: 14vh;
+  left: 50%;
+  z-index: 20;
+  width: min(560px, calc(100vw - 32px));
+  margin: 0;
+  padding: 8px;
+  border-radius: 18px;
+  /* The same dark glass as the panel toolbar, in light and dark mode alike, so it
+     sits well over any site. */
+  background: rgba(28, 28, 28, 0.72);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 24px 70px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 18px) scale(0.9);
+  /* Closing is quick and plain. */
+  transition: opacity 0.12s ease, transform 0.16s ease-in;
+}
+
+/* Opening pops in like a bubble: it rises and grows a little past its place and size, then settles. */
+#go.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0) scale(1);
+  transition: opacity 0.12s ease, transform 0.4s var(--spring);
+}
+
+/* Enter pressed, going there in this tab: the field goes and the panels fade out
+   right away (their sites are taken out so Chrome can leave at once; newtab.js). */
+body.leaving #go {
+  opacity: 0;
+  transform: translate(-50%, 0) scale(0.97);
+  transition: opacity 0.14s ease, transform 0.2s ease;
+}
+body.leaving #split { opacity: 0; transition: opacity 0.16s ease; } /* its sites are out already */
+
+#go-input,
+#url-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  caret-color: #fff;
+  font: 16px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  outline: none;
+}
+#go-input::placeholder,
+#url-input::placeholder { color: rgba(255, 255, 255, 0.45); }
+
+/* Suggestions: what Enter does with the text, then matching visited/bookmarked pages. */
+.suggest-list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.suggest-list[hidden] { display: none; }
+
+.suggest-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.suggest-list li[aria-selected="true"] { background: rgba(255, 255, 255, 0.1); }
+
+.go-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+/* No favicon (or the search row): a small glyph instead. */
+.go-icon.is-search,
+.go-icon.is-missing {
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-mask: var(--glyph) center / 16px no-repeat;
+  mask: var(--glyph) center / 16px no-repeat;
+}
+.go-icon.is-search {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5 14 14'/%3E%3C/svg%3E");
+}
+.go-icon.is-missing {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12'/%3E%3C/svg%3E");
+}
+
+.go-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+}
+.go-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+}
+
+/* A footer across the full width of the glass, its keys lined up with the row icons. */
+.go-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px -8px -8px;
+  padding: 10px 18px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+
+.go-hint kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  font: 11px/1.5 system-ui, -apple-system, sans-serif;
+}
+
+.go-hint kbd:not(:first-child) { margin-left: 8px; }
+.go-choose { display: contents; }
+.go-choose kbd { margin-left: 8px; }
+
+/* Settings (settings.js): no suggestions, no ↑↓ hint; hints off, no hint row. */
+body.no-suggestions .go-choose,
+body.no-go-hints .go-hint { display: none; }
+
+/* The settings list (settings.css) on dark glass: its tokens, in light mode and dark. */
+#settings-dialog {
+  --text: rgba(255, 255, 255, 0.92);
+  --muted: rgba(255, 255, 255, 0.5);
+  --line: rgba(255, 255, 255, 0.08);
+  --field: rgba(255, 255, 255, 0.08);
+  --field-strong: rgba(255, 255, 255, 0.18);
+  --accent: #fff;
+  --accent-text: #111;
+  width: min(460px, calc(100vw - 32px));
+}
+/* The title, and on the right how to close it: every setting applies at once, so
+   there's no Done button; esc or a click outside closes it. */
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 2px;
+}
+.settings-head .go-hint { margin: 0; padding: 0; border: 0; }
+#settings-dialog h2 {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+#settings-dialog .settings { padding: 0 10px; }
+
+/* ---------- Change site ----------
+   The same dark glass field as type-to-go, opened from a panel's site name. */
+
+/* Change site and Settings: the same dark glass as type-to-go. */
+dialog.glass {
+  width: min(560px, calc(100vw - 32px));
+  margin: 14vh auto auto;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(28, 28, 28, 0.72);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 24px 70px rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+dialog.glass::backdrop { background: rgba(0, 0, 0, 0.12); backdrop-filter: none; }
+
+#url-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px rgba(255, 110, 100, 0.8); }
+
+/* Hints on the left, buttons on the right; a footer like type-to-go's. */
+.glass-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px -8px -8px;
+  padding: 8px 8px 8px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-foot .go-hint { margin: 0; padding: 0; border: 0; }
+.glass-foot .spacer { flex: 1; }
+.glass-foot .error { margin: 0; color: #ff8a80; font-size: 12px; }
+.glass-foot:has(.error:not([hidden])) .go-hint { display: none; }
+
+.glass-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: 500 13px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.glass-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.glass-btn.primary { background: #fff; color: #111; }
+.glass-btn.primary:hover { background: rgba(255, 255, 255, 0.85); }
+.glass-btn:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.glass-btn[hidden] { display: none; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #go, #go.open { transition: none; }
+  .pane.is-empty .bar.open button.host { animation: none; }
+  .empty .num,
+  .empty .hint { transition: none; }
+}
