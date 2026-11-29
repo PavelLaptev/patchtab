@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Site</title>
+<!-- Shown in a demo panel in place of a real site (?url=…): a plain web page isn't
+     allowed to show other sites in a frame, the extension is. -->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: grid; place-items: center;
+    padding: 24px;
+    background: #f6f6f4;
+    color: #1a1a1a;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+    overflow: auto; scrollbar-width: none;
+  }
+  main { display: grid; justify-items: center; gap: 14px; max-width: 380px; }
+  .mono {
+    display: grid; place-items: center;
+    width: 56px; height: 56px; border-radius: 16px;
+    background: #1c1c1c; color: #fff;
+    font-size: 26px; font-weight: 600; text-transform: uppercase;
+  }
+  h1 { margin: 2px 0 0; font-size: clamp(18px, 2.4vw, 22px); font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  p { margin: 0; color: rgba(26, 26, 26, 0.6); }
+  .actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin-top: 6px; }
+  .cta {
+    padding: 10px 18px 11px; border-radius: 999px;
+    background: #111; color: #fff; text-decoration: none; font-weight: 600; font-size: 14px;
+  }
+  .cta:hover { background: #2a2a2a; }
+  .link { color: rgba(26, 26, 26, 0.55); font-size: 14px; }
+  .link:hover { color: #111; }
+</style>
+</head>
+<body>
+  <main>
+    <div class="mono" id="mono" aria-hidden="true">·</div>
+    <h1 id="host">This site</h1>
+    <p>With Peeli installed, it loads right here, live. Websites don't let a demo page show them, so this panel stands in.</p>
+    <div class="actions">
+      <a class="cta" id="cta" href="https://chromewebstore.google.com/" target="_blank" rel="noopener">Add to Chrome — it’s free</a>
+      <a class="link" id="open" href="#" target="_blank" rel="noopener">Open it in a tab</a>
+    </div>
+  </main>
+<script>
+  const raw = new URLSearchParams(location.search).get("url") || "";
+  let url = null;
+  try { url = new URL(raw); } catch {}
+  if (url && /^https?:$/.test(url.protocol)) {
+    const host = url.hostname.replace(/^www\./, "");
+    document.title = host;
+    document.getElementById("host").textContent = host;
+    document.getElementById("mono").textContent = host[0] || "·";
+    document.getElementById("open").href = url.href;
+  } else {
+    document.getElementById("open").remove();
+  }
+  // The store link comes from the demo, like the tutorial's.
+  addEventListener("message", (event) => {
+    if (event.origin !== location.origin) return;
+    const msg = event.data || {};
+    if (msg.type === "demo-config" && msg.storeUrl) document.getElementById("cta").href = msg.storeUrl;
+  });
+  parent.postMessage({ type: "demo-hello" }, location.origin);
+</script>
+</body>
+</html>

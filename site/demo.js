@@ -58,6 +58,16 @@
     storageKey: "split-newtab-demo",
     snapshot,
     label: (url) => labels.get(url),
+    // Other sites refuse to be shown in a frame by a plain web page (the extension
+    // lifts that), so a panel showing one gets a stand-in page; ours load as they are.
+    frameSrc(url) {
+      try {
+        if (new URL(url, document.baseURI).origin === location.origin) return null;
+      } catch {
+        return null;
+      }
+      return `${page("stand-in")}?url=${encodeURIComponent(url)}`;
+    },
     // Suggestions for type-to-go and "Add a site": our own pages (the clock comes
     // with the hub as a built-in panel).
     pages: PAGES.filter((p) => p.name !== "tutorial").map((p) => ({ url: page(p.name), title: p.title })),

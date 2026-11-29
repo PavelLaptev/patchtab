@@ -201,7 +201,7 @@ function render() {
     // Only touch src when it changed, so other panels don't reload.
     if (leaf.url && frame.dataset.src !== leaf.url) {
       frame.dataset.src = leaf.url;
-      frame.src = leaf.url;
+      frame.src = frameSrc(leaf.url);
     } else if (!leaf.url && frame.dataset.src) {
       delete frame.dataset.src;
       frame.removeAttribute("src");
@@ -210,6 +210,10 @@ function render() {
 
   layout();
 }
+
+// What a panel loads for its site. The website demo can't show other sites (they
+// refuse to be framed by a plain web page), so it puts a stand-in in their place.
+const frameSrc = (url) => HUB_DEMO?.frameSrc?.(url) || url;
 
 function place(el, x, y, w, h) {
   el.style.left = `${x}px`;
@@ -368,7 +372,7 @@ split.addEventListener("click", (event) => {
       const frame = paneEls.get(id).querySelector("iframe");
       frame.src = "about:blank";
       // Re-register first, in case the extension restarted since the page loaded.
-      allowFraming().then(() => (frame.src = leaf.url));
+      allowFraming().then(() => (frame.src = frameSrc(leaf.url)));
       break;
     }
     case "open":
