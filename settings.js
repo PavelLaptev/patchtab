@@ -9,7 +9,7 @@ const Settings = (() => {
 
   const DEFAULTS = {
     suggestions: true, // history and bookmark suggestions in type-to-go
-    peel: true, // the sticker-sheet peel when a panel is dragged
+    peel: true, // fancy animations: the sticker-sheet peel when a panel is dragged
     hints: true, // keyboard hints under the type-to-go field
   };
 
@@ -21,8 +21,8 @@ const Settings = (() => {
     },
     {
       key: "peel",
-      title: "Peel panels when dragging",
-      detail: "A dragged panel lifts off like a sticker. Off, it moves as a plain tile.",
+      title: "Fancy animations",
+      detail: "Panels peel off and bend as you drag them. Off, they move as plain tiles and new tabs keep the browser's own address bar ready for typing.",
     },
     {
       key: "hints",
@@ -42,8 +42,15 @@ const Settings = (() => {
     return out;
   };
 
+  // The peel needs the new tab moved to the extension's own address (redirect.js),
+  // which runs before these settings have loaded, so it reads this copy instead.
+  const PEEL_KEY = "split-newtab-peel";
+
   function update(next) {
     values = clean(next);
+    try {
+      localStorage.setItem(PEEL_KEY, String(values.peel));
+    } catch {}
     for (const fn of listeners) fn(values);
   }
 

@@ -491,6 +491,15 @@ body.swapping .bar { opacity: 0 !important; }
     box-shadow 0.26s ease;
 }
 
+/* Lifted without the sheet (fancy animations off): the springs move it all the way,
+   landing included, so its own spot changes without a CSS slide. */
+#split.animating .pane.lifted,
+.pane.lifted {
+  border-radius: calc(var(--radius) / var(--drag-scale, 1));
+  transition: box-shadow 0.26s ease;
+  will-change: transform;
+}
+
 /* After a drop, every tile glides to its new slot. Off the rest of the time so
    divider dragging and window resizing stay instant. */
 #split.animating .pane {
@@ -854,16 +863,23 @@ body.no-go-hints .go-hint { display: none; }
   --accent-text: #111;
   width: min(460px, calc(100vw - 32px));
 }
+/* The title, and on the right how to close it: every setting applies at once, so
+   there's no Done button; esc or a click outside closes it. */
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 2px;
+}
+.settings-head .go-hint { margin: 0; padding: 0; border: 0; }
 #settings-dialog h2 {
   margin: 0;
-  padding: 8px 10px 2px;
   color: rgba(255, 255, 255, 0.5);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.02em;
 }
 #settings-dialog .settings { padding: 0 10px; }
-#settings-dialog .glass-foot { margin-top: 4px; }
 
 /* ---------- Change site ----------
    The same dark glass field as type-to-go, opened from a panel's site name. */

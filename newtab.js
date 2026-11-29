@@ -228,7 +228,10 @@ function layout() {
   (function walk(node, x, y, w, h) {
     if (node.type === "leaf") {
       slots.set(node.id, { x, y, w, h });
-      place(paneEls.get(node.id), x, y, w, h);
+      const pane = paneEls.get(node.id);
+      // A tile held without the sheet stays the size it was picked up at (its site
+      // doesn't re-layout); it moves to its new spot once it's let go.
+      if (!(wiggle.plain && wiggle.held && wiggle.pane === pane)) place(pane, x, y, w, h);
       return;
     }
     seen.add(node.id);
@@ -780,8 +783,10 @@ function previewDrop(zone) {
 // The held sheet (mesh.js) hangs from the point you grabbed, like a jiggle bone (in
 // the spirit of wiggle.three.tools): it swings against the direction you move it,
 // overshoots and settles when you stop, and its size springs too. Each is a damped
-// spring stepped every frame; mesh.js bends the sheet on top of that. The live
-// panel never moves: it's hidden while the sheet stands in for it.
+// spring stepped every frame; mesh.js bends the sheet on top of that, and the live
+// panel is hidden while the sheet stands in for it. Without the sheet (fancy
+// animations off, or no picture) the live panel itself is lifted: shrunk to a
+// thumbnail under the cursor, swinging the same way, and flown to its new spot.
 
 const SPRINGS = {
   angle: { stiffness: 300, damping: 24 }, // swings and settles with one small overshoot
@@ -797,6 +802,8 @@ const easeOut01 = (t) => t * (2 - t);
 const wiggle = {
   pane: null, held: false, frame: 0, last: 0, targetScale: 1,
   mesh: false, // the sheet (mesh.js) is up and the live panel hidden
+  plain: false, // no sheet: the live panel itself is lifted and moved
+  aspect: { x: 1, y: 1, vx: 0, vy: 0 }, // plain: eases from the held size into a new spot's shape
   pivot: { x: 0, y: 0, vx: 0, vy: 0 }, // grab point on the mesh, in hub pixels
   hub: { left: 0, top: 0 },
   value: {}, speed: {}, // per spring: current value and its velocity
@@ -840,6 +847,55 @@ function wiggleRelease() {
   // The mesh flies to its new slot on a spring, carrying the throw's velocity.
   wiggle.pivot.vx = wiggle.vx;
   wiggle.pivot.vy = wiggle.vy;
+  // A lifted panel moves into its new spot now; it keeps looking the size it was
+  // (aspect undoes the change of shape) and eases into the new one as it lands.
+  const pane = wiggle.pane, home = wiggle.homeSlot;
+  const now = pane && slots.get(pane.dataset.id);
+  if (wiggle.plain && now && home) {
+    place(pane, now.x, now.y, now.w, now.h);
+    Object.assign(wiggle.aspect, { x: home.w / Math.max(1, now.w), y: home.h / Math.max(1, now.h), vx: 0, vy: 0 });
+  }
+}
+
+// Draw the lifted panel (no sheet) where its springs have it: the grab point at the
+// pivot, scaled and swung around it. Returns whether it has come to rest.
+function movePlain(w, slot, v, dt) {
+  const { pane, pivot: p, aspect: a } = w;
+  const ox = w.grabX * slot.w, oy = w.grabY * slot.h;
+  const tx = slot.x + ox, ty = slot.y + oy;
+  if (w.held) {
+    p.x = w.x - w.hub.left;
+    p.y = w.y - w.hub.top;
+  } else {
+    // Small fixed substeps, as for the other springs, so a slow frame can't throw it.
+    const steps = Math.ceil(dt / (1 / 240)), h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      [p.x, p.vx] = spring(PIVOT_SPRING, p.x, p.vx, tx, h);
+      [p.y, p.vy] = spring(PIVOT_SPRING, p.y, p.vy, ty, h);
+      [a.x, a.vx] = spring(SPRINGS.scale, a.x, a.vx, 1, h);
+      [a.y, a.vy] = spring(SPRINGS.scale, a.y, a.vy, 1, h);
+    }
+  }
+  const sx = v.scale * a.x, sy = v.scale * a.y;
+  pane.style.transformOrigin = `${ox.toFixed(1)}px ${oy.toFixed(1)}px`;
+  pane.style.transform =
+    `translate(${(p.x - tx).toFixed(2)}px, ${(p.y - ty).toFixed(2)}px) ` +
+    `rotate(${v.angle.toFixed(3)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+  // Corners and ring stay the same on screen however small it's drawn.
+  pane.style.setProperty("--drag-scale", Math.min(sx, sy).toFixed(4));
+  const near = (x, to, eps) => Math.abs(x - to) < eps;
+  return !w.held && Math.hypot(p.x - tx, p.y - ty) < 0.5 && Math.hypot(p.vx, p.vy) < 5 &&
+    near(v.scale, 1, 0.002) && near(a.x, 1, 0.002) && near(a.y, 1, 0.002) && near(v.angle, 0, 0.05);
+}
+
+// Lift the live panel itself (when there's no sheet): it's drawn by movePlain.
+function liftPlain(pane) {
+  const box = split.getBoundingClientRect();
+  wiggle.hub = { left: box.left, top: box.top };
+  wiggle.pivot = { x: wiggle.x - box.left, y: wiggle.y - box.top, vx: 0, vy: 0 };
+  Object.assign(wiggle.aspect, { x: 1, y: 1, vx: 0, vy: 0 });
+  wiggle.plain = true;
+  pane.classList.add("lifted");
 }
 
 // ---------- Bendable snapshot ----------
@@ -847,8 +903,8 @@ function wiggleRelease() {
 // cross-origin sites) and crops it to the panel. While it's held and landing, that
 // snapshot is drawn as a soft mesh that bends (mesh.js) and the live panel is
 // hidden; it comes back once everything has settled. Where a screenshot isn't
-// possible (refused, or the page isn't running as the extension), there's no sheet:
-// the panel stays put and moves to where you drop it.
+// possible (refused, turned off with fancy animations, or the page isn't running as
+// the extension), there's no sheet: the live panel itself is lifted (liftPlain).
 //
 // Chrome won't let an extension screenshot chrome://newtab, which is why
 // redirect.js moves the new tab page to the extension's own address. If a
@@ -1087,6 +1143,14 @@ function wiggleFinish() {
     const reshaped = !!(now && home && (Math.abs(now.w - home.w) > 4 || Math.abs(now.h - home.h) > 4));
     Mesh.end(reshaped);
   }
+  if (wiggle.plain) {
+    wiggle.plain = false;
+    pane.classList.remove("lifted");
+    pane.style.transform = pane.style.transformOrigin = "";
+    pane.style.removeProperty("--drag-scale");
+    const now = slots.get(pane.dataset.id);
+    if (now) place(pane, now.x, now.y, now.w, now.h);
+  }
   pane.classList.remove("wiggling");
 }
 
@@ -1163,10 +1227,12 @@ function wiggleStep(now) {
       angle: (v.angle * Math.PI) / 180,
     }, dt);
     meshAtRest = Mesh.settled();
+  } else if (w.plain) {
+    meshAtRest = movePlain(w, slot, v, dt);
   }
 
-  // Once the sticker is down nothing else shows, so the mesh decides on its own.
-  // (Without a picture or WebGL there's no sheet: the panel stays put and lands.)
+  // Once the sticker is down nothing else shows, so the mesh decides on its own;
+  // a lifted panel, once it has landed.
   const settled = !w.held && meshAtRest;
   if (settled) wiggleFinish();
   else w.frame = requestAnimationFrame(wiggleStep);
@@ -1209,6 +1275,7 @@ function startDrag() {
   wiggle.homeSlot = { ...slot };
   wiggleStart(pane, drag.startX, drag.startY, scale);
   engageMesh(pane, drag.image, true);
+  if (!wiggle.mesh) liftPlain(pane); // no picture (or no WebGL): lift the panel itself
   wiggleMove(drag.lastX, drag.lastY);
   place(dragOrigin, slot.x, slot.y, slot.w, slot.h);
   dragOrigin.classList.add("show");
@@ -1777,7 +1844,6 @@ function openSettings() {
   settingsDialog.showModal();
 }
 
-document.getElementById("settings-done").addEventListener("click", () => settingsDialog.close());
 closeOnBackdrop(settingsDialog);
 
 // Panels reset from the options page.
