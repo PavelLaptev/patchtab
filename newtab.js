@@ -1531,19 +1531,59 @@ function recentHistory(api) {
   return recentPages;
 }
 
-// Visited and bookmarked pages, and open tabs, whose address or title has every word typed.
-async function findPages(text, { builtIns = false } = {}) {
+// Read them as soon as the hub is idle, so the first key typed already finds your
+// sites (and Enter on "yo" opens YouTube instead of searching for "yo").
+if (!HUB_DEMO && globalThis.chrome?.history) {
+  (globalThis.requestIdleCallback || setTimeout)(() => recentHistory(chrome), { timeout: 1500 });
+}
+
+// Like Chrome's address bar: while a suggestion is chosen, open a connection to its
+// site (DNS, TCP and TLS), so pressing Enter starts loading the page straight away
+// instead of first reaching the server. Only the few latest sites are kept warm.
+const WARM_SITES = 3;
+const warmLinks = [];
+function warmUp(url) {
+  if (HUB_DEMO) return;
+  let origin;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return;
+  }
+  if (!/^https?:/.test(origin) || warmLinks.some((l) => l.dataset.origin === origin)) return;
+  const link = document.createElement("link");
+  link.rel = "preconnect";
+  link.href = origin;
+  link.dataset.origin = origin;
+  document.head.append(link);
+  warmLinks.push(link);
+  if (warmLinks.length > WARM_SITES) warmLinks.shift().remove();
+}
+
+// Visited and bookmarked pages, and open tabs, whose address or title has every word
+// typed, best first. Two answers: `quick` from what's at hand (recently visited pages,
+// already read; open tabs; bookmarks), in a few milliseconds, so suggestions keep up
+// with typing; `full` adds Chrome's text search of all history, which can take a
+// moment and finds older pages.
+function findPages(text, { builtIns = false } = {}) {
   const api = globalThis.chrome;
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const [found, recent, tabs, marks] = await Promise.all([
-    api?.history?.search?.({ text, startTime: 0, maxResults: 80 }).catch(() => []) ?? [],
+  const local = Promise.all([
     recentHistory(api),
     // Sites open in other tabs count as visited (their address and title are readable
     // with the extension's site access).
     HUB_DEMO ? [] : api?.tabs?.query?.({}).catch(() => []) ?? [],
     HUB_DEMO?.pages ?? api?.bookmarks?.search?.(text).catch(() => []) ?? [],
   ]);
-  const visits = [...found, ...recent];
+  const deep = api?.history?.search?.({ text, startTime: 0, maxResults: 80 }).catch(() => []) ?? Promise.resolve([]);
+  const quick = local.then(([recent, tabs, marks]) => rankPages(words, recent, tabs, marks, builtIns));
+  const full = Promise.all([local, deep]).then(([[recent, tabs, marks], found]) =>
+    rankPages(words, [...found, ...recent], tabs, marks, builtIns),
+  );
+  return { quick, full };
+}
+
+function rankPages(words, visits, tabs, marks, builtIns) {
   const pages = new Map();
   const add = (url, title, extra) => {
     if (!url || (!/^https?:/i.test(url) && !builtIn(url))) return;
@@ -1583,7 +1623,8 @@ async function findPages(text, { builtIns = false } = {}) {
 
 // Suggestions for `input`, shown in `list`. `typed(text)` gives the row for the text
 // itself (or null); `pick(target, event)` runs when a row is clicked.
-// Rows: { target: { url } | { search }, title, detail, icon: "search" | url }.
+// Rows: { target: { url } | { search }, title, detail, icon: "search" | url, known }
+// (known: a site from your history, tabs or bookmarks).
 function suggester({ input, list, typed, pick, builtIns = false }) {
   let rows = [];
   let chosen = 0;
@@ -1632,24 +1673,35 @@ function suggester({ input, list, typed, pick, builtIns = false }) {
     head = typed(text);
     let base = head ? [head] : [];
     show(base, true); // right away; pages follow
-    const pages = await findPages(text, { builtIns }).catch(() => []);
-    if (current !== run) return;
-    inline = allowInline ? completion(text, pages) : null;
-    if (inline) {
-      head = { target: { url: inline.url }, title: inline.text, detail: "Open", icon: inline.url };
-      base = [head];
-      showInline();
-    }
-    const next = [...base];
-    for (const page of pages) {
-      if (next.length >= MAX_SUGGESTIONS) break;
-      if (page.url === head?.target.url) continue;
-      const own = builtIn(page.url);
-      next.push(own
-        ? { target: { url: page.url }, title: own.title, detail: "Built in", icon: page.url, image: own.icon }
-        : { target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url });
-    }
-    show(next, true);
+    const { quick, full } = findPages(text, { builtIns });
+    // The quick answer right away, then the full one; each only while the text is current.
+    const fill = (pages) => {
+      if (current !== run) return;
+      // Complete once (from the first answer that can); later answers keep it.
+      if (!inline && allowInline) {
+        inline = completion(text, pages);
+        if (inline) {
+          head = { target: { url: inline.url }, title: inline.text, detail: "Open", icon: inline.url, known: true };
+          base = [head];
+          showInline();
+        }
+      }
+      const next = [...base];
+      for (const page of pages) {
+        if (next.length >= MAX_SUGGESTIONS) break;
+        if (page.url === head?.target.url) continue;
+        const own = builtIn(page.url);
+        next.push(own
+          ? { target: { url: page.url }, title: own.title, detail: "Built in", icon: page.url, image: own.icon }
+          : { target: { url: page.url }, title: page.title || shortUrl(page.url), detail: shortUrl(page.url), icon: page.url, known: true });
+      }
+      // The full answer often matches the quick one: leave the list alone then.
+      const same = next.length === rows.length &&
+        next.every((row, i) => row.title === rows[i].title && (row.target.url || row.target.search) === (rows[i].target.url || rows[i].target.search));
+      if (!same) show(next, true);
+    };
+    fill(await quick.catch(() => []));
+    fill(await full.catch(() => []));
   }
 
   function show(next, keepChoice = false) {
@@ -1690,6 +1742,8 @@ function suggester({ input, list, typed, pick, builtIns = false }) {
 
   function mark() {
     for (const li of list.children) li.setAttribute("aria-selected", String(+li.dataset.index === chosen));
+    // The row Enter would open, if it's a site you've been to (not a half-typed address).
+    if (rows[chosen]?.known) warmUp(rows[chosen].target.url);
     if (rows.length) input.setAttribute("aria-activedescendant", `${list.id}-${chosen}`);
     else input.removeAttribute("aria-activedescendant");
   }
