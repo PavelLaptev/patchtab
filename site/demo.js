@@ -5,7 +5,7 @@
 // what you do through the hub's "hub:*" events.
 
 (() => {
-  const CHROME_STORE_URL = "https://chromewebstore.google.com/"; // TODO: the listing's address once published
+  const CHROME_STORE_URL = "https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl";
   const page = (name) => new URL(`site/pages/${name}.html`, document.baseURI).href;
 
   const PAGES = [

@@ -2,6 +2,8 @@
 
 A Chrome extension that turns the new tab page into a tiled hub of live websites.
 
+**[Add Peeli to Chrome](https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl)** · [Try the demo](https://pavellaptev.me/peeli/)
+
 - Start from a 3-panel layout (one large panel on the left, two stacked on the right)
 - Split any panel right or below, as many times as you like
 - Drag the gaps to resize; double-click a gap to even out both sides
