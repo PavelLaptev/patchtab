@@ -20,7 +20,7 @@ Peeli turns your new tab into panels of the sites you use every day, side by sid
 
 • Your sites, side by side. Each panel holds a real, working site. Pick one for every panel and Peeli remembers your layout.
 • Peel it off, stick it anywhere. Grab a panel by its handle and drag it; the others make room as you move it. Let go and it sticks.
-• Split any panel in two. Open a panel's menu to split it right or below, maximise it, or clear it.
+• Split any panel in two. Open a panel's menu to split it right or below, or maximise it.
 • Just type. Start typing anywhere on the page to search or go to a site. Sites you visit often, have bookmarked or have open come up first.
 • A built-in clock. Type "clock" when picking a site for a panel.
 • Make it yours. Turn suggestions, animations and keyboard hints on or off, or start over with fresh panels.
@@ -67,4 +67,4 @@ Peeli doesn't send any user data off the computer. It reads web history (history
 
 ## After it's approved
 
-Put the listing's address in `site/demo.js` (`CHROME_STORE_URL`) and the tutorial's "Add to Chrome" link (`site/pages/tutorial.html`).
+Put the listing's address in `site/demo.js` (`CHROME_STORE_URL`) and the "Add to Chrome" links in `widgets/tutorial.html` and `site/pages/stand-in.html` (done).

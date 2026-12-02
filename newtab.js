@@ -7,12 +7,23 @@ const GAP = 10;
 const MIN_PANE = 80; // px; dividers can't squeeze a panel below this
 const STORAGE_KEY = "tree";
 
+// Panels that come with the extension (widgets/), offered with your sites when you add
+// or change a panel's site. They share the hub's origin, so keys typed in them can
+// come back to type-to-go (see "hub-key").
+const BUILT_INS = [
+  { path: "widgets/clock.html", title: "Clock", words: "clock time", icon: "icons/clock.svg" },
+  { path: "widgets/tutorial.html", title: "Tutorial", words: "tutorial", icon: "icons/peeli/icon-32.png" },
+].map((b) => ({ ...b, url: new URL(b.path, document.baseURI).href, icon: new URL(b.icon, document.baseURI).href }));
+const builtIn = (url) => BUILT_INS.find((b) => b.url === url);
+const TUTORIAL_URL = BUILT_INS.find((b) => b.path === "widgets/tutorial.html").url;
+
+// A new hub: an empty panel on the left, the tutorial over another empty one.
 const DEFAULT_TREE = {
-  type: "split", id: "s1", dir: "row", ratio: 0.548,
+  type: "split", id: "s1", dir: "row", ratio: 0.44,
   a: { type: "leaf", id: "p1", url: "" },
   b: {
-    type: "split", id: "s2", dir: "col", ratio: 0.53,
-    a: { type: "leaf", id: "p2", url: "" },
+    type: "split", id: "s2", dir: "col", ratio: 0.56,
+    a: { type: "leaf", id: "p2", url: TUTORIAL_URL },
     b: { type: "leaf", id: "p3", url: "" },
   },
 };
@@ -20,18 +31,12 @@ const DEFAULT_TREE = {
 // The website's live demo (site/) runs this same page outside the extension and
 // sets globalThis.hubDemo first: its starting layout and storage key, pictures of
 // its panels for the sheet, its own suggestions, and where "go" goes. The hub also
-// announces what you do as "hub:*" events on document (the demo's tutorial follows
-// them). Without hubDemo nothing changes.
+// announces what you do as "hub:*" events on document (the tutorial follows them).
+// Without hubDemo nothing changes.
 const HUB_DEMO = globalThis.hubDemo || null;
 const START_TREE = HUB_DEMO?.tree || DEFAULT_TREE;
 const LOCAL_KEY = HUB_DEMO?.storageKey || "split-newtab";
 
-// Panels that come with the extension (widgets/), offered with your sites when you add
-// or change a panel's site. They share the hub's origin, so keys typed in them can
-// come back to type-to-go (see "hub-key").
-const BUILT_INS = [{ path: "widgets/clock.html", title: "Clock", words: "clock time", icon: "icons/clock.svg" }]
-  .map((b) => ({ ...b, url: new URL(b.path, document.baseURI).href, icon: new URL(b.icon, document.baseURI).href }));
-const builtIn = (url) => BUILT_INS.find((b) => b.url === url);
 const announce = (name, detail) => document.dispatchEvent(new CustomEvent(`hub:${name}`, { detail }));
 
 const split = document.getElementById("split");
@@ -155,6 +160,7 @@ function createPane(leaf) {
   split.append(pane);
   paneEls.set(leaf.id, pane);
   barContentObserver.observe(pane.querySelector(".bar-more-inner"));
+  barContentObserver.observe(pane);
   return pane;
 }
 
@@ -196,7 +202,6 @@ function render() {
     const host = pane.querySelector(".host");
     host.textContent = leaf.url ? HUB_DEMO?.label?.(leaf.url) || builtIn(leaf.url)?.title || new URL(leaf.url).host : "Add site";
     host.dataset.tip = leaf.url ? "Change site" : "Add a site";
-    pane.querySelector(".clear-btn").hidden = !leaf.url; // nothing to clear in an empty panel
 
     // Only touch src when it changed, so other panels don't reload.
     if (leaf.url && frame.dataset.src !== leaf.url) {
@@ -363,11 +368,6 @@ split.addEventListener("click", (event) => {
     case "edit":
       openEditor(id);
       break;
-    case "clear": // the panel goes back to empty
-      leaf.url = "";
-      save();
-      render();
-      break;
     case "reload": {
       const frame = paneEls.get(id).querySelector("iframe");
       frame.src = "about:blank";
@@ -425,16 +425,36 @@ function setBarOpen(bar, open) {
   toggle.dataset.tip = open ? "Fold" : "Controls";
 }
 
-// The unfold animates the wrapper's width, so it needs a number to animate to.
+// The unfold animates the wrapper's width, so it needs a number to animate to. When
+// the toolbar doesn't fit across its panel in one row, it opens as two rows instead
+// (.wrapped): the grip, the site and the fold button, then the actions, as wide as the
+// panel allows.
+const BAR_MARGIN = 8; // px kept clear on each side of the panel
 function sizeBar(bar) {
   const more = bar.querySelector(".bar-more");
-  const open = bar.classList.contains("open");
-  more.style.width = open ? `${more.firstElementChild.offsetWidth}px` : "0px";
+  const inner = more.firstElementChild;
+  bar.classList.remove("wrapped");
+  bar.style.width = "";
+  if (!bar.classList.contains("open")) {
+    more.style.width = "0px";
+    return;
+  }
+  const room = bar.closest(".pane").clientWidth - 2 * BAR_MARGIN;
+  if (bar.offsetWidth - more.offsetWidth + inner.offsetWidth > room) {
+    bar.classList.add("wrapped");
+    bar.style.width = `${room}px`;
+    return;
+  }
+  more.style.width = `${inner.offsetWidth}px`;
 }
 
-// Keep an open toolbar fitted when its contents change (site name, narrow panel).
+// Keep an open toolbar fitted when its contents or its panel change size (site name,
+// a panel made narrower).
 const barContentObserver = new ResizeObserver((entries) => {
-  for (const { target } of entries) sizeBar(target.closest(".bar"));
+  for (const { target } of entries) {
+    const bar = target.classList.contains("pane") ? target.querySelector(".bar") : target.closest(".bar");
+    if (bar?.classList.contains("open")) sizeBar(bar);
+  }
 });
 
 // ---------- Tooltips ----------
@@ -1878,16 +1898,128 @@ addEventListener("message", (event) => {
   goInput.dispatchEvent(new InputEvent("input", { bubbles: true, data: key, inputType: "insertText" }));
 });
 
+// ---------- Tutorial ----------
+// The tutorial panel (widgets/tutorial.html) ticks off its steps as the hub announces
+// them, and pointing at a step it hasn't ticked shows where to do it on the hub. Its
+// "Close the tutorial" empties its panel.
+
+const tutorialFrames = () =>
+  leaves(tree).filter((leaf) => leaf.url === TUTORIAL_URL).map((leaf) => paneEls.get(leaf.id)?.querySelector("iframe")).filter(Boolean);
+const frameOf = (source) => [...split.querySelectorAll(".pane iframe")].find((f) => f.contentWindow === source);
+
+for (const name of ["ready", "peel", "stick", "split", "site", "type", "go", "maximize"]) {
+  document.addEventListener(`hub:${name}`, (event) => {
+    for (const f of tutorialFrames()) f.contentWindow?.postMessage({ type: "hub", name, detail: event.detail ?? null }, location.origin);
+  });
+}
+
+// One step's hint plays at a time: pointing at another step ends the one playing
+// (everything goes back at once) and starts that step's. { step, stop } while one plays.
+let tourHint = null;
+const unhovered = (pane) => !pane.querySelector(".reveal:hover, .bar:hover");
+
+function playHint(step, start) {
+  if (tourHint?.step === step) return; // still playing this one
+  tourHint?.stop();
+  tourHint = null;
+  const stop = start();
+  if (!stop) return;
+  const current = { step, stop: () => { stop(); if (tourHint === current) tourHint = null; } };
+  tourHint = current;
+}
+
+// Where a panel's grip is: its toolbar comes out of the handle with the grip lit,
+// gives a little wiggle, and folds back a couple of seconds later (unless the pointer
+// has moved onto it meanwhile). Each hint returns how to stop it.
+function hintGrip(frame) {
+  const pane = frame?.closest(".pane");
+  const grip = pane?.querySelector(".grip");
+  if (!grip || grip.hidden || !unhovered(pane)) return null; // you're on the toolbar yourself
+  clearTimeout(pane.hideTimer); // a hint just ended here: its toolbar stays out for this one
+  pane.classList.add("revealed", "tour-grip");
+  const timers = [
+    setTimeout(() => pane.classList.add("tour-wiggle"), 380), // once it's out
+    setTimeout(() => tourHint?.stop(), 2600),
+  ];
+  return () => {
+    timers.forEach(clearTimeout);
+    pane.classList.remove("tour-grip", "tour-wiggle");
+    if (unhovered(pane) && !pane.querySelector(".bar.open")) pane.classList.remove("revealed");
+  };
+}
+
+// Where splitting is: the panel's toolbar comes out of the handle and unfolds into
+// its full menu, split right and split below lit, then folds back a couple of seconds
+// later (unless the pointer has moved onto it; then it folds as usual).
+function hintSplit(frame) {
+  const pane = frame?.closest(".pane");
+  const bar = pane?.querySelector(".bar");
+  const toggle = bar?.querySelector(".toggle");
+  if (!toggle || bar.classList.contains("open") || !unhovered(pane)) return null;
+  clearTimeout(pane.hideTimer);
+  pane.classList.add("revealed", "tour-split");
+  // The menu button unfolds it the usual way, once the short toolbar is out.
+  const timers = [setTimeout(() => toggle.click(), 300), setTimeout(() => tourHint?.stop(), 2800)];
+  return () => {
+    timers.forEach(clearTimeout);
+    pane.classList.remove("tour-split");
+    if (!unhovered(pane)) return;
+    if (bar.classList.contains("open")) toggle.click(); // folds, then hides
+    else pane.classList.remove("revealed");
+  };
+}
+
+// Which panels are empty: each one shows what hovering it would, its number rising
+// and "Add a site" fading in, one after another, then settles back.
+function hintEmpty() {
+  const panes = [...split.querySelectorAll(".pane.is-empty")];
+  if (!panes.length) return null;
+  const timers = panes.map((pane, i) => setTimeout(() => pane.classList.add("tour-offer"), i * 140));
+  timers.push(setTimeout(() => tourHint?.stop(), 2600 + (panes.length - 1) * 140));
+  return () => {
+    timers.forEach(clearTimeout);
+    for (const pane of panes) pane.classList.remove("tour-offer");
+  };
+}
+
+addEventListener("message", (event) => {
+  if (event.origin !== location.origin) return;
+  const msg = event.data || {};
+  // A step pointed at: its hint (a done step, or one without a hint, just ends the
+  // one playing).
+  if (msg.type === "tutorial-hint") {
+    const frame = frameOf(event.source);
+    const starts = { stick: () => hintGrip(frame), site: hintEmpty, split: () => hintSplit(frame) };
+    playHint(msg.done ? null : msg.step, starts[msg.step] && !msg.done ? starts[msg.step] : () => null);
+  }
+  // "Close the tutorial": its panel goes empty.
+  if (msg.type === "tutorial-close") {
+    const id = frameOf(event.source)?.closest(".pane")?.dataset.id;
+    const leaf = id && find(id)?.node;
+    if (leaf?.type !== "leaf") return;
+    tourHint?.stop();
+    leaf.url = "";
+    save();
+    render();
+  }
+});
+
 // ---------- Settings ----------
 // Opened from the toolbar's settings button; the same list is the extension's
 // options page (options.html). Changes apply at once, on every open new tab.
 
 const settingsDialog = document.getElementById("settings-dialog");
 
-function resetPanels() {
+// Back to a new hub's panels, the tutorial's steps unticked.
+function freshPanels() {
   maxId = null;
   tree = structuredClone(START_TREE);
+  try { localStorage.removeItem("peeli-tutorial-steps"); } catch {}
   render();
+}
+
+function resetPanels() {
+  freshPanels();
   save();
 }
 
@@ -1906,11 +2038,7 @@ closeOnBackdrop(settingsDialog);
 
 // Panels reset from the options page.
 globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
-  if (area === "local" && STORAGE_KEY in changes && changes[STORAGE_KEY].newValue === undefined) {
-    maxId = null;
-    tree = structuredClone(START_TREE);
-    render();
-  }
+  if (area === "local" && STORAGE_KEY in changes && changes[STORAGE_KEY].newValue === undefined) freshPanels();
 });
 
 // ---------- Start ----------
