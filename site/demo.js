@@ -35,7 +35,15 @@
     try {
       const clone = doc.documentElement.cloneNode(true);
       clone.querySelectorAll("script").forEach((s) => s.remove());
-      // Live values the markup doesn't hold (the clock's text is in the DOM already).
+      // Live values the markup doesn't hold: a canvas (the clock) clones blank, so it
+      // goes in as a picture of what it shows.
+      const live = doc.querySelectorAll("canvas");
+      clone.querySelectorAll("canvas").forEach((c, i) => {
+        const pic = doc.createElement("img");
+        pic.src = live[i].toDataURL();
+        pic.style.cssText = "display:block;width:100%;height:100%";
+        c.replaceWith(pic);
+      });
       clone.style.width = `${w}px`;
       clone.style.height = `${h}px`;
       const html = new XMLSerializer().serializeToString(clone);
