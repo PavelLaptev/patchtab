@@ -1,6 +1,6 @@
 // Many sites send X-Frame-Options / CSP frame-ancestors, which stops them
 // loading inside an iframe. This strips those headers, but only for frames
-// inside tabs that are currently showing the hub (Peeli's new tab page), so normal
+// inside tabs that are currently showing the hub (Patchtab's new tab page), so normal
 // browsing keeps its clickjacking protection.
 
 const RULE_ID = 1;
@@ -44,7 +44,7 @@ function updateTabs(change) {
       const next = change(tabs);
       if (next) await applyRule(next);
     })
-    .catch((err) => console.error("Peeli:", err));
+    .catch((err) => console.error("Patchtab:", err));
   return queue;
 }
 

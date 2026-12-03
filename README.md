@@ -1,8 +1,8 @@
-# Peeli
+# Patchtab
 
 A Chrome extension that turns the new tab page into a tiled hub of live websites.
 
-**[Add Peeli to Chrome](https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl)** · [Try the demo](https://pavellaptev.me/peeli/)
+**[Add Patchtab to Chrome](https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl)** · [Try the demo](https://pavellaptev.me/peeli/)
 
 - Start from a 3-panel layout (one large panel on the left, two stacked on the right)
 - Split any panel right or below, as many times as you like
@@ -59,7 +59,7 @@ It can be published as is, for example with GitHub Pages serving the repository 
 
 ## Publishing
 
-`scripts/package.sh` builds the zip for the Chrome Web Store (`dist/peeli-<version>.zip`): only the extension's own files, without the website, this README or the dev hot reload. What to fill in on the store (description, permission reasons, privacy answers) is in [STORE.md](STORE.md); the privacy policy is [PRIVACY.md](PRIVACY.md).
+`scripts/package.sh` builds the zip for the Chrome Web Store (`dist/patchtab-<version>.zip`): only the extension's own files, without the website, this README or the dev hot reload. What to fill in on the store (description, permission reasons, privacy answers) is in [STORE.md](STORE.md); the privacy policy is [PRIVACY.md](PRIVACY.md).
 
 ## Known limits
 
