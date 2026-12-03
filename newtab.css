@@ -540,6 +540,22 @@ body.swapping .bar { opacity: 0 !important; }
     filter 0.45s ease;
 }
 
+/* A deleted panel vanishing over the ones closing its gap (newtab.js, poofPane). */
+.pane.poofing { z-index: 5; pointer-events: none; }
+
+/* Smoke from a deleted panel (newtab.js, poofPane), over everything. */
+#poof-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 9;
+  pointer-events: none;
+}
+
+/* A split: the split panel snaps into its half (as fast as SNAP_MS in newtab.js). */
+#split.snappy .pane { transition-duration: 0.17s; }
+
 /* Bendable snapshot of the held tile (mesh.js), drawn over everything while the
    live tile is hidden underneath. Fades out over the live tile once it has landed. */
 /* Over the whole window, not just the hub, so a sheet growing as it rises near the
@@ -557,6 +573,7 @@ body.swapping .bar { opacity: 0 !important; }
 #mesh-layer.show { opacity: 1; }
 #mesh-layer.fading { transition: opacity 0.2s ease; } /* the page colour fading into the live panel */
 .pane.meshed { visibility: hidden; }
+.pane.over-sheet { z-index: 8; } /* a split's new panel slides out from under it */
 body.capturing .bar,
 body.capturing .reveal { visibility: hidden !important; }
 

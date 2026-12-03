@@ -152,6 +152,10 @@ const Mesh = (() => {
   let phase = "held";
   let phaseTime = 0;
   let anchor = null;
+  let outlined = true; // the accent outline marks a held sheet
+  let tempo = 1; // how fast the peel and the landing play
+  let bounce = 1; // how high the edges hop as it lands, as a share of FLUTTER
+  let shadow = 1; // how far, soft and dark its shadow is, as a share of a held sheet's
   let lastPose = null; // the pose drawn last, for the vanishing wave
   let vanishFrame = 0;
   const VANISH_TIME = 0.18; // seconds for the picture to dissolve into the page colour
@@ -394,7 +398,7 @@ const Mesh = (() => {
     const ring = Math.hypot((u - 0.5) ** 2, (v - 0.5) ** 2) ** 0.5;
     const border = smoothstep(0.12, 0.52, ring);
     const edge = border * (0.75 + 0.25 * (d / reach));
-    return FLUTTER * edge * hop(phaseTime - arrival);
+    return FLUTTER * bounce * edge * hop(phaseTime - arrival);
   }
 
   // One part's height after the press reaches it at t = 0 (1 at the first peak).
@@ -567,8 +571,15 @@ const Mesh = (() => {
     // With `page` (the pose it's lying at), it peels off from there; without, it
     // starts out already lifted. `dark`: how much of the shading on slopes facing
     // away from the light shows (lower for flat, light pictures, where it reads as
-    // smudges rather than folds).
-    begin(container, image, page = null, dark = 1, edge = false) {
+    // smudges rather than folds). `outline: false` leaves out the accent outline, for
+    // a sheet nobody is holding (a split's new panel sliding out); `tempo` above 1
+    // plays its peel and landing faster; `bounce` below 1 makes its edges hop less
+    // as it lands; `shadow` below 1 gives it a lighter, tighter shadow.
+    begin(container, image, page = null, dark = 1, edge = false, { outline = true, tempo: speed = 1, bounce: hops = 1, shadow: shade = 1 } = {}) {
+      outlined = outline;
+      tempo = speed;
+      bounce = hops;
+      shadow = shade;
       try {
         if (!canvas && !setup(container)) return false;
       } catch (err) {
@@ -626,7 +637,7 @@ const Mesh = (() => {
     frame(pose, dt) {
       lastPose = pose;
       if (!gl) return;
-      phaseTime += dt;
+      phaseTime += dt * tempo;
       if (phase === "peel" && phaseTime >= PEEL_TIME) {
         phase = "held";
         anchor = null;
@@ -638,9 +649,9 @@ const Mesh = (() => {
       buildVertices(pose);
 
       // The fluttering edges cast a little shadow too.
-      const lift = overallLift() + (phase === "stick" ? 0.3 * hop(phaseTime - STICK_TIME * 0.7) : 0);
+      const lift = overallLift() + (phase === "stick" ? 0.3 * bounce * hop(phaseTime - STICK_TIME * 0.7) : 0);
       canvas.style.filter =
-        `drop-shadow(0 ${2 + 22 * lift}px ${4 + 30 * lift}px rgba(0, 0, 0, ${0.16 + 0.22 * lift}))`;
+        `drop-shadow(0 ${(2 + 22 * lift) * shadow}px ${(4 + 30 * lift) * shadow}px rgba(0, 0, 0, ${(0.16 + 0.22 * lift) * shadow}))`;
 
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, positions);
@@ -664,7 +675,7 @@ const Mesh = (() => {
       gl.uniform1f(loc.radius, paneRadius + (held - paneRadius) * overallLift());
       // The outline marks the held sheet: it comes with the peel and goes with the
       // press, so it isn't there to trace the landing's flutter or dissolve at the end.
-      gl.uniform1f(loc.ring, overallLift());
+      gl.uniform1f(loc.ring, outlined ? overallLift() : 0);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
