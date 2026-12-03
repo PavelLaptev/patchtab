@@ -11,7 +11,7 @@
   // Phones, tablets and short windows get a short note instead (site/demo.css).
   document.body.insertAdjacentHTML("beforeend", `
     <div class="demo-small">
-      <p class="demo-small-title">Peeli</p>
+      <p class="demo-small-title">Patchtab</p>
       <p>Your new tab, in panels: your favourite sites side by side, rearranged by dragging.</p>
       <p>This page is a live demo of the extension. Try it on a computer, in a bigger window.</p>
     </div>`);

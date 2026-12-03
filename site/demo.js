@@ -39,7 +39,7 @@
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       return canvas;
     } catch (err) {
-      console.info("Peeli demo: no picture of this panel", err);
+      console.info("Patchtab demo: no picture of this panel", err);
       return null;
     }
   }

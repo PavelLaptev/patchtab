@@ -583,7 +583,7 @@ const Mesh = (() => {
       try {
         if (!canvas && !setup(container)) return false;
       } catch (err) {
-        console.warn("Peeli: mesh unavailable", err);
+        console.warn("Patchtab: mesh unavailable", err);
         return false;
       }
       const box = container.getBoundingClientRect();

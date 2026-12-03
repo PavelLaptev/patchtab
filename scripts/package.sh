@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the zip to upload to the Chrome Web Store: dist/peeli-<version>.zip.
+# Builds the zip to upload to the Chrome Web Store: dist/patchtab-<version>.zip.
 # Only the extension's own files go in; the website (site/), the README and the
 # dev hot reload (dev-reload.js, and its script tag in newtab.html) stay out.
 set -euo pipefail
@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 version=$(python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')
 build=dist/build
-zip="dist/peeli-$version.zip"
+zip="dist/patchtab-$version.zip"
 
 rm -rf "$build" "$zip"
 mkdir -p "$build"

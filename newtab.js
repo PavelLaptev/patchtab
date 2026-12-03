@@ -12,7 +12,7 @@ const STORAGE_KEY = "tree";
 // come back to type-to-go (see "hub-key").
 const BUILT_INS = [
   { path: "widgets/clock.html", title: "Clock", words: "clock time", icon: "icons/clock.svg" },
-  { path: "widgets/tutorial.html", title: "Tutorial", words: "tutorial", icon: "icons/peeli/icon-32.png" },
+  { path: "widgets/tutorial.html", title: "Tutorial", words: "tutorial", icon: "icons/patchtab/icon-32.png" },
 ].map((b) => ({ ...b, url: new URL(b.path, document.baseURI).href, icon: new URL(b.icon, document.baseURI).href }));
 const builtIn = (url) => BUILT_INS.find((b) => b.url === url);
 const TUTORIAL_URL = BUILT_INS.find((b) => b.path === "widgets/tutorial.html").url;
@@ -95,7 +95,7 @@ async function allowFraming() {
     const tab = await chrome.tabs.getCurrent();
     if (tab?.id != null) await chrome.runtime.sendMessage({ type: "allow-tab", tabId: tab.id });
   } catch (err) {
-    console.warn("Peeli: could not enable framing", err);
+    console.warn("Patchtab: could not enable framing", err);
   }
 }
 
@@ -1037,7 +1037,7 @@ async function snapshotPane(pane) {
     return crop;
   } catch (err) {
     if (isPermissionError(err)) canSnapshot = false;
-    else console.info("Peeli: no snapshot, moving the panel without the sheet.", err);
+    else console.info("Patchtab: no snapshot, moving the panel without the sheet.", err);
     return null;
   } finally {
     document.body.classList.remove("capturing");
