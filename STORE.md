@@ -4,7 +4,7 @@ What to paste into the [Chrome Web Store Developer Dashboard](https://chrome.goo
 
 ## Package
 
-- **File:** `dist/peeli-1.0.0.zip`
+- **File:** `dist/peeli-1.1.0.zip`
 - **Version:** from `manifest.json` (bump it for every new upload)
 
 ## Store listing
