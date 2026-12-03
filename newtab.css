@@ -295,7 +295,6 @@ body.swapping .bar { transition: none; }
   align-items: center;
   gap: 4px;
 }
-.bar-site { gap: 2px; } /* the site name and its clear button go together */
 
 /* Unfolding: the middle section's wrapper animates from 0 to its measured width
    (set by sizeBar in newtab.js), so the pill stretches smoothly to both sides
@@ -328,6 +327,33 @@ body.swapping .bar { transition: none; }
 }
 
 .bar-divider { flex: none; }
+
+/* Too wide for its panel, the unfolded toolbar opens as two rows (sizeBar in
+   newtab.js sets its width to the panel's): the grip, the site and the fold button on
+   top, a hairline, then the actions spread across the row. */
+.bar.wrapped {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 4px;
+}
+.bar.wrapped .bar-more,
+.bar.wrapped .bar-more-inner,
+.bar.wrapped .bar-group:not(.bar-site) { display: contents; }
+.bar.wrapped .bar-divider { display: none; }
+.bar.wrapped .grip { order: 0; margin-right: 0; }
+.bar.wrapped .bar-site { order: 1; flex: 1 1 0; min-width: 0; justify-content: center; }
+.bar.wrapped .toggle { order: 2; }
+.bar.wrapped::before { /* the hairline, which also breaks the row */
+  content: "";
+  order: 3;
+  flex: 0 0 calc(100% - 8px);
+  height: 1px;
+  margin: 6px 4px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.bar.wrapped .bar-group:not(.bar-site) button,
+.bar.wrapped [data-action="settings"] { order: 4; }
+.bar.wrapped button.host { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 
 /* Single panel: no grip, so no divider after it either. */
 .grip[hidden] + .bar-more .bar-divider:first-child { display: none; }
@@ -620,9 +646,6 @@ body.capturing .reveal { visibility: hidden !important; }
   z-index: 2;
 }
 
-@container (max-width: 320px) {
-  .bar button.host { display: none; }
-}
 
 /* ---------- Dividers ---------- */
 
@@ -947,3 +970,32 @@ dialog.glass::backdrop { background: rgba(0, 0, 0, 0.12); backdrop-filter: none;
   .empty .num,
   .empty .hint { transition: none; }
 }
+
+/* ---------- Tutorial hints (newtab.js, "Tutorial") ---------- */
+
+/* The tutorial pointing at a panel's grip: its toolbar unfolds with the grip lit and
+   sways gently left and right, slow and soft so it reads as "here" rather than "no"
+   (on top of the -50% that centres it; the unfold's transform is left alone). */
+.pane.tour-grip .grip { background: var(--glass-fill); }
+.pane.tour-wiggle .bar { animation: tour-wiggle 0.55s ease-in-out; }
+@keyframes tour-wiggle {
+  0%, 100% { translate: -50% 0; animation-timing-function: ease-in-out; }
+  22% { translate: calc(-50% - 4px) 0; animation-timing-function: ease-in-out; }
+  50% { translate: calc(-50% + 4px) 0; animation-timing-function: ease-in-out; }
+  76% { translate: calc(-50% - 2px) 0; animation-timing-function: ease-in-out; }
+}
+@media (prefers-reduced-motion: reduce) { .pane.tour-wiggle .bar { animation: none; } }
+
+/* The tutorial pointing at "Split a panel": the toolbar's full menu, the split
+   buttons lit and grown a little once it has unfolded. */
+.bar [data-action^="split-"] { transition: scale 0.35s var(--spring, ease), background-color 0.2s ease; }
+.pane.tour-split .bar [data-action^="split-"] { background: var(--glass-fill); }
+.pane.tour-split .bar.settled [data-action^="split-"] { scale: 1.18; }
+/* ... and the rest of the toolbar steps back. */
+.pane.tour-split .bar :is(.bar-group > button, .bar-more-inner > *) { transition: scale 0.35s var(--spring, ease), background-color 0.2s ease, opacity 0.25s ease; }
+.pane.tour-split .bar.settled :is(.grip, .toggle, .bar-divider, .bar-group > :not([data-action^="split-"]), .bar-more-inner > [data-action="settings"]) { opacity: 0.35; }
+
+/* The tutorial pointing at "Fill an empty panel": the empty panels show their hover
+   state, the number rising and "Add a site" fading in. */
+.pane.tour-offer .empty .num { transform: translateY(-11px); }
+.pane.tour-offer .empty .hint { opacity: 1; transform: translateY(-11px); }

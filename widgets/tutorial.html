@@ -3,28 +3,31 @@
 <head>
 <meta charset="utf-8">
 <title>Tutorial</title>
+<!-- The tutorial panel: the first thing in a new hub, ticking off steps as the hub
+     announces them (newtab.js, "Tutorial"). -->
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; height: 100%; scrollbar-width: none; }
   body {
     background: #2c2c2e;
     color: #fff;
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: flex;
     flex-direction: column;
-    padding: clamp(20px, 4vw, 40px);
+    padding: clamp(28px, 5vw, 52px);
     gap: clamp(14px, 2.4vh, 22px);
     overflow: auto;
     scrollbar-width: none;
     user-select: none;
   }
-  .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
+  /* One line, cut short in a narrow panel. */
+  .eyebrow { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
   .eyebrow .logo { width: 16px; height: 16px; margin: 0 4px; vertical-align: -3px; border-radius: 4px; }
   /* The eyebrow, and across from it the link to the code on GitHub. */
   .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .source {
-    display: inline-flex; align-items: center; gap: 6px;
+    display: inline-flex; align-items: center; gap: 6px; flex: none;
     font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
     color: rgba(255, 255, 255, 0.45); text-decoration: none;
     transition: color 0.15s ease;
@@ -36,7 +39,9 @@
   /* One lit box behind the steps: it sits on the next step to do and travels to the
      step you point at (not done ones) and back when you leave the list; that step's
      description opens while the others' close. */
-  .steps { position: relative; }
+  /* The box reaches out past the column by the steps' padding, so the rings line up
+     with the heading and the button. */
+  .steps { position: relative; margin: 0 -12px; }
   .lit {
     position: absolute; left: 0; right: 0; top: 0;
     border-radius: 14px;
@@ -45,6 +50,12 @@
     transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), height 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.3s;
   }
   .lit.instant { transition: none; }
+  /* At rest it closes with the description and fades, in one quick move. */
+  .lit.off {
+    opacity: 0;
+    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1), height 0.22s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.22s ease-out;
+  }
+  body.resting li .hint { transition-duration: 0.22s, 0.22s, 0.12s; }
   /* An invisible copy of the list, already in its final state, to measure where the
      box should go (the real one is still animating). */
   ol.measure { position: absolute; left: 0; right: 0; top: 0; visibility: hidden; pointer-events: none; }
@@ -107,21 +118,28 @@
     font: 500 12px/18px system-ui, sans-serif; color: #fff;
   }
   .foot { margin-top: auto; display: flex; align-items: center; gap: 16px 26px; flex-wrap: wrap; }
-  .cta {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 12px 20px 13px; border-radius: 999px;
-    background: #fff; color: #111; text-decoration: none; font-weight: 600;
+  /* A ghost button (just the outline), its label set like the eyebrow and the source link. */
+  .link {
+    padding: 8px 14px; border-radius: 999px; cursor: pointer;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    font: inherit; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.6);
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
   }
-  .cta:hover { background: #d7ff3a; }
-  .link { background: none; border: 0; padding: 0; color: rgba(255, 255, 255, 0.5); font: inherit; cursor: pointer; }
-  .link:hover { color: #fff; }
+  .link:hover, .link:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.5); }
   body.finished h1 em { color: #d7ff3a; }
-  body.finished .cta { background: #d7ff3a; }
+  /* Closing empties the panel; once you've done every step it's the lit button. */
+  body.finished #close {
+    padding: 12px 20px 13px; border-radius: 999px;
+    background: #d7ff3a; border-color: #d7ff3a; color: #111; font-weight: 600;
+  }
+  body.finished #close:hover { background: #e6ff85; border-color: #e6ff85; }
 </style>
 </head>
 <body>
   <div class="top">
-    <p class="eyebrow">Peeli <img class="logo" src="../../icons/peeli/icon-32.png" alt="" width="16" height="16"> a new tab extension</p>
+    <p class="eyebrow">Peeli <img class="logo" src="../icons/peeli/icon.svg" alt="" width="16" height="16"> a new tab extension</p>
     <a class="source" href="https://github.com/PavelLaptev/peeli" target="_blank" rel="noopener">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       Source
@@ -134,7 +152,7 @@
     <li data-step="stick"><span class="tick"></span><span class="title">Move this panel</span>
       <span class="hint">Point at its top edge and grab the <span class="grip-chip" role="img" aria-label="grip"><svg viewBox="0 0 16 16"><path d="M3 12C3.55228 12 4 12.4477 4 13C4 13.5523 3.55228 14 3 14C2.44772 14 2 13.5523 2 13C2 12.4477 2.44772 12 3 12ZM8 12C8.55228 12 9 12.4477 9 13C9 13.5523 8.55228 14 8 14C7.44772 14 7 13.5523 7 13C7 12.4477 7.44772 12 8 12ZM13 12C13.5523 12 14 12.4477 14 13C14 13.5523 13.5523 14 13 14C12.4477 14 12 13.5523 12 13C12 12.4477 12.4477 12 13 12ZM3 7C3.55228 7 4 7.44772 4 8C4 8.55228 3.55228 9 3 9C2.44772 9 2 8.55228 2 8C2 7.44772 2.44772 7 3 7ZM8 7C8.55228 7 9 7.44772 9 8C9 8.55228 8.55228 9 8 9C7.44772 9 7 8.55228 7 8C7 7.44772 7.44772 7 8 7ZM13 7C13.5523 7 14 7.44772 14 8C14 8.55228 13.5523 9 13 9C12.4477 9 12 8.55228 12 8C12 7.44772 12.4477 7 13 7ZM3 2C3.55228 2 4 2.44772 4 3C4 3.55228 3.55228 4 3 4C2.44772 4 2 3.55228 2 3C2 2.44772 2.44772 2 3 2ZM8 2C8.55228 2 9 2.44772 9 3C9 3.55228 8.55228 4 8 4C7.44772 4 7 3.55228 7 3C7 2.44772 7.44772 2 8 2ZM13 2C13.5523 2 14 2.44772 14 3C14 3.55228 13.5523 4 13 4C12.4477 4 12 3.55228 12 3C12 2.44772 12.4477 2 13 2Z" fill="#fff"/></svg></span> handle. Drag it over panel 1: the others make room. Let go to stick it.</span></li>
     <li data-step="site"><span class="tick"></span><span class="title">Fill an empty panel</span>
-      <span class="hint">Click an empty panel and pick a site. Try “clock” or “notes”.</span></li>
+      <span class="hint">Click an empty panel and pick a site. Try “clock”, or a site you use.</span></li>
     <li data-step="split"><span class="tick"></span><span class="title">Split a panel</span>
       <span class="hint">Open a panel’s toolbar from its top edge and choose split right or split down.</span></li>
     <li data-step="type"><span class="tick"></span><span class="title">Just type</span>
@@ -142,121 +160,8 @@
   </ol>
   </div>
   <div class="foot">
-    <a class="cta" id="cta" href="https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl" target="_blank" rel="noopener">Add to Chrome — it’s free</a>
-    <button class="link" id="reset" type="button">Start over</button>
+    <button class="link" id="close" type="button">Close the tutorial</button>
   </div>
-<script>
-  const KEY = "split-newtab-demo-steps";
-  const steps = [...document.querySelectorAll("li[data-step]")];
-  let done = new Set();
-  try { done = new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch {}
-
-  // The step the lit box is on: the one pointed at, else the next one to do.
-  let pointed = null;
-  const lit = document.getElementById("lit");
-  const list = document.getElementById("steps");
-
-  // The box glides (CSS transition) to where its step will be once the descriptions
-  // have finished opening and closing, measured on a hidden copy of the list that's
-  // already there.
-  function follow(instant = false) {
-    const copy = list.cloneNode(true);
-    copy.removeAttribute("id");
-    copy.classList.add("measure");
-    list.after(copy);
-    const li = copy.querySelector("li.shown");
-    if (li) {
-      lit.classList.toggle("instant", instant);
-      const box = li.getBoundingClientRect();
-      lit.style.transform = `translateY(${box.top - copy.getBoundingClientRect().top}px)`;
-      lit.style.height = `${box.height}px`;
-    }
-    copy.remove();
-  }
-
-  function show() {
-    const next = steps.find((li) => !done.has(li.dataset.step));
-    const shown = pointed && !done.has(pointed.dataset.step) ? pointed : next;
-    for (const li of steps) {
-      li.classList.toggle("done", done.has(li.dataset.step));
-      li.classList.toggle("shown", li === shown);
-    }
-    follow(!lit.style.height); // the first time, it starts in place
-    const finished = !next;
-    document.body.classList.toggle("finished", finished);
-    document.getElementById("title").innerHTML = finished
-      ? "Nicely done. <em>Now make it yours.</em>"
-      : "Your favourite sites, <em>side by side.</em>";
-  }
-
-  function complete(step) {
-    if (done.has(step) || !steps.some((li) => li.dataset.step === step)) return;
-    done.add(step);
-    try { localStorage.setItem(KEY, JSON.stringify([...done])); } catch {}
-    show();
-  }
-
-  addEventListener("message", (event) => {
-    if (event.origin !== location.origin) return;
-    const msg = event.data || {};
-    if (msg.type === "hub") complete(msg.name);
-    if (msg.type === "demo-config" && msg.storeUrl) document.getElementById("cta").href = msg.storeUrl;
-  });
-  parent.postMessage({ type: "demo-hello" }, location.origin);
-
-  // Pointing at a step not done yet shows where to do it, on the hub: "Move this
-  // panel" brings out this panel's toolbar, "Fill an empty panel" has the empty panels
-  // offer a site, "Split a panel" opens this panel's full toolbar. Off the list, the
-  // box goes back to the next step still to do.
-  //
-  // Only real pointer moves count. A description opening or closing changes the
-  // list's height under a still pointer, and the browser's hover events would then
-  // pick another step, which changes the height again: the box kept jumping.
-  let hinted = null; // the step whose hint was last asked for
-
-  function point(li) {
-    if (li && done.has(li.dataset.step)) {
-      // A done step keeps the box where it is and only ends the hint that's playing.
-      if (hinted !== li) parent.postMessage({ type: "demo-hint", step: li.dataset.step, done: true }, location.origin);
-      hinted = li;
-      return;
-    }
-    if (li === pointed) return;
-    pointed = li;
-    show();
-    if (li && hinted !== li) parent.postMessage({ type: "demo-hint", step: li.dataset.step }, location.origin);
-    hinted = li;
-  }
-
-  // Off the whole list the box waits a moment before going back, so brushing past
-  // its edge, or a description closing out from under the pointer, doesn't send it off.
-  const RETURN_MS = 450;
-  let returnTimer = 0;
-  function leaveSoon() {
-    if (returnTimer || !pointed) return;
-    returnTimer = setTimeout(() => { returnTimer = 0; point(null); }, RETURN_MS);
-  }
-
-  addEventListener("pointermove", (event) => {
-    const li = event.target.closest?.("li[data-step]");
-    const inList = !!event.target.closest?.("#steps");
-    if (li || inList) { clearTimeout(returnTimer); returnTimer = 0; } // between steps: stay
-    if (li) point(li);
-    else if (!inList) leaveSoon();
-  });
-  document.documentElement.addEventListener("pointerleave", leaveSoon); // out of the panel
-  addEventListener("resize", () => follow(true));
-
-  document.getElementById("reset").addEventListener("click", () => parent.postMessage({ type: "demo-reset" }, location.origin));
-
-  // Typing in here works like typing on the hub: it goes to type-to-go.
-  addEventListener("keydown", (event) => {
-    if (event.key.length !== 1 || event.metaKey || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    parent.postMessage({ type: "hub-key", key: event.key }, location.origin);
-  });
-
-  show();
-</script>
+<script src="tutorial.js"></script>
 </body>
 </html>

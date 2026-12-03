@@ -2,35 +2,10 @@
 
 .demo-small { display: none; }
 
-/* The tutorial pointing at a panel's grip: its toolbar unfolds with the grip lit and
-   sways gently left and right, slow and soft so it reads as "here" rather than "no"
-   (on top of the -50% that centres it; the unfold's transform is left alone). */
-.pane.demo-hint .grip { background: var(--glass-fill); }
-.pane.demo-wiggle .bar { animation: demo-wiggle 0.55s ease-in-out; }
-@keyframes demo-wiggle {
-  0%, 100% { translate: -50% 0; animation-timing-function: ease-in-out; }
-  22% { translate: calc(-50% - 4px) 0; animation-timing-function: ease-in-out; }
-  50% { translate: calc(-50% + 4px) 0; animation-timing-function: ease-in-out; }
-  76% { translate: calc(-50% - 2px) 0; animation-timing-function: ease-in-out; }
-}
-@media (prefers-reduced-motion: reduce) { .pane.demo-wiggle .bar { animation: none; } }
-
-/* The tutorial pointing at "Split a panel": the toolbar's full menu, the split
-   buttons lit and grown a little once it has unfolded. */
-.bar [data-action^="split-"] { transition: scale 0.35s var(--spring, ease), background-color 0.2s ease; }
-.pane.demo-split .bar [data-action^="split-"] { background: var(--glass-fill); }
-.pane.demo-split .bar.settled [data-action^="split-"] { scale: 1.18; }
-/* ... and the rest of the toolbar steps back. */
-.pane.demo-split .bar :is(.bar-group > button, .bar-more-inner > *) { transition: scale 0.35s var(--spring, ease), background-color 0.2s ease, opacity 0.25s ease; }
-.pane.demo-split .bar.settled :is(.grip, .toggle, .bar-divider, .bar-group > :not([data-action^="split-"]), .bar-more-inner > [data-action="settings"]) { opacity: 0.35; }
-
-/* The tutorial pointing at "Fill an empty panel": the empty panels show their hover
-   state, the number rising and "Add a site" fading in. */
-.pane.demo-offer .empty .num { transform: translateY(-11px); }
-.pane.demo-offer .empty .hint { opacity: 1; transform: translateY(-11px); }
-
-/* The hub needs a pointer and room: phones and small tablets get a short note. */
-@media (max-width: 760px), (pointer: coarse) {
+/* The hub needs a pointer and some height: phones, touch tablets and short windows
+   get a short note. A narrow window with a mouse gets the demo, its panels stacked
+   (site/demo.js), as long as it's tall enough for the stack. */
+@media (pointer: coarse), (max-height: 480px), (max-width: 640px) and (max-height: 640px) {
   body.demo { overflow: auto; padding: 0; }
   body.demo #split,
   body.demo #go,

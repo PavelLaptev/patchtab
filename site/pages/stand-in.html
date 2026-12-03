@@ -59,7 +59,7 @@
   } else {
     document.getElementById("open").remove();
   }
-  // The store link comes from the demo, like the tutorial's.
+  // The store link comes from the demo (site/demo.js).
   addEventListener("message", (event) => {
     if (event.origin !== location.origin) return;
     const msg = event.data || {};
