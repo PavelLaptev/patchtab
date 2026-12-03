@@ -34,8 +34,9 @@ Some sites don't allow being shown inside another page, and a few sign-in pages 
 
 **Graphics:**
 - Store icon: `icons/peeli/icon-128.png`
-- Screenshots (1280×800, no transparency): `peeli-1.png` … `peeli-5.png` from the slides
-- Small promo tile (440×280): not made yet
+- Screenshots (1280×800, no transparency): `store/peeli-1.png` … `store/peeli-5.png`
+- Small promo tile (440×280): `store/promo-small.png`
+- Source: the "Store slides" page in the Figma file
 
 **Links:**
 - Homepage: https://github.com/PavelLaptev/peeli (once public) or the website
