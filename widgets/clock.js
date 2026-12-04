@@ -21,10 +21,12 @@ const SAVE_KEY = "peeli-clock-pile-v1";
 // past/now: sizes of a past and the current shape, in units of the panel's base size.
 // tone: how far toward the ink a past shape's fill (or outline) and its number go.
 // area: a shape's area per size² (a circle's, or a pill's with two digits).
+// tag, tagSize: the small letter beside the current number, and its size relative to
+// the number (the seconds' is smallest, so its letter is relatively bigger).
 const UNITS = [
-  { get: (d) => d.getHours(), mod: 24, shape: "circle", past: 1.5, now: 2.5, keep: 12, tone: [0.26, 0.88], outline: false, area: 0.785 },
-  { get: (d) => d.getMinutes(), mod: 60, shape: "pill", past: 1.0, now: 1.7, keep: 20, tone: [0.13, 0.78], outline: false, area: 1.31 },
-  { get: (d) => d.getSeconds(), mod: 60, shape: "pill", past: 0.85, now: 1.3, keep: 20, tone: [0.32, 0.62], outline: true, area: 1.31 },
+  { tag: "H", tagSize: 0.3, get: (d) => d.getHours(), mod: 24, shape: "circle", past: 1.5, now: 2.5, keep: 12, tone: [0.26, 0.88], outline: false, area: 0.785 },
+  { tag: "M", tagSize: 0.32, get: (d) => d.getMinutes(), mod: 60, shape: "pill", past: 1.0, now: 1.7, keep: 20, tone: [0.13, 0.78], outline: false, area: 1.31 },
+  { tag: "S", tagSize: 0.42, get: (d) => d.getSeconds(), mod: 60, shape: "pill", past: 0.85, now: 1.3, keep: 20, tone: [0.32, 0.62], outline: true, area: 1.31 },
 ];
 
 let W = 0, H = 0, dpr = 1, engine = null, kinds = [];
@@ -274,11 +276,31 @@ function draw(b, fill, stroke, textColor, extra = 1) {
     ctx.stroke();
   }
   setFont(b.fs);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
   ctx.fillStyle = textColor;
-  ctx.fillText(b.text, 0, b.fs * 0.06);
+  if (b.current && b.kind.u.tag) drawTagged(b, textColor);
+  else {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(b.text, 0, b.fs * 0.06);
+  }
   ctx.restore();
+}
+
+// A current number with its unit's letter after it, small and grey, on the number's
+// baseline. The two are centred together, in the room the shape's padding leaves.
+function drawTagged(b, textColor) {
+  const m = ctx.measureText(b.text);
+  const base = m.actualBoundingBoxAscent / 2;
+  setFont(b.fs * b.kind.u.tagSize);
+  const tagW = ctx.measureText(b.kind.u.tag).width, gap = b.fs * 0.06;
+  const x0 = -(m.width + gap + tagW) / 2;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = css(mix(FACE, INK, 0.45));
+  ctx.fillText(b.kind.u.tag, x0 + m.width + gap, base);
+  setFont(b.fs);
+  ctx.fillStyle = textColor;
+  ctx.fillText(b.text, x0, base);
 }
 
 // A little overshoot, for a current number appearing on its own.
