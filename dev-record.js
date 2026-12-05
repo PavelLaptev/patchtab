@@ -115,7 +115,8 @@
   // For a looping video: a cursor works the real hub the way a person would. It
   // rests, takes a panel by its grip, drops it next to another panel, takes it back
   // to where it was, and drags the gap back to where it was, for two panels in turn;
-  // then it splits the biggest panel from its menu and deletes the new one. Each pass
+  // then it splits the biggest panel from its menu, adds a site to the new one
+  // (ADD_SITE) and deletes it. Each pass
   // ends exactly as it started (same panels, same sizes, cursor at the same spot), so
   // any one pass loops. Alt+Shift+P starts and stops it (or &autopilot in the address).
   //
@@ -239,17 +240,40 @@
     drawCursor();
   }
 
-  // A click where the drawn cursor is: down, a short press, up, click.
+  // A click where the drawn cursor is: down, a short press, up, click. With the real
+  // mouse the system makes the click, a moment later (through the helper): it waits
+  // for the page to get it, so what comes next sees what the click did.
   async function clickHere() {
+    if (real) {
+      let clicked = false;
+      const seen = (event) => {
+        if (event.isTrusted) clicked = true;
+      };
+      addEventListener("click", seen, true);
+      try {
+        press();
+        await hold(between(70, 110));
+        release();
+        await waitFor(() => clicked, 2500); // a busy page (a site loading) can be slow
+        if (!clicked) {
+          const under = document.elementFromPoint(at.x, at.y);
+          console.warn(`[autopilot] a click didn't arrive (on ${under?.tagName.toLowerCase()}.${under?.className})`);
+        }
+        await nextFrame();
+      } finally {
+        removeEventListener("click", seen, true);
+      }
+      return clicked;
+    }
     press();
     await hold(between(70, 110));
     const target = captured || document.elementFromPoint(at.x, at.y);
     release();
-    if (real) return; // the system makes the click
     target?.dispatchEvent(new MouseEvent("click", {
       bubbles: true, cancelable: true, composed: true, view: window,
       clientX: at.x, clientY: at.y, button: 0, detail: 1,
     }));
+    return true;
   }
 
   // :hover only follows the real mouse, so the page's hover styles (buttons lighting
@@ -362,6 +386,7 @@
       },
     };
     socket.onclose = () => {
+      if (auto && !auto.stopped) console.info("[autopilot] stopped: the mouse helper quit");
       if (auto) auto.stopped = true;
     };
     // Measure on the frame's margin (page, not a site), or the hub's gap.
@@ -391,7 +416,10 @@
   addEventListener("pointermove", (event) => {
     if (!auto || !real?.watching || !event.isTrusted) return;
     const near = real.sent.some(([x, y]) => Math.hypot(event.screenX - x, event.screenY - y) < 40);
-    if (!near && real.sent.length) auto.stopped = true;
+    if (!near && real.sent.length && !auto.stopped) {
+      console.info(`[autopilot] stopped: the mouse moved by hand (to ${event.screenX}, ${event.screenY})`);
+      auto.stopped = true;
+    }
   }, true);
 
   // With the drawn cursor, the real mouse stays out of it.
@@ -614,18 +642,51 @@
     save();
   }
 
+  // Where an element ends up once it's drawn at its full size and stops moving (a
+  // folded toolbar is squashed into the handle, and unfolding slides its buttons
+  // along), for up to `ms`.
+  async function settled(el, ms = 1200) {
+    const end = performance.now() + ms;
+    let last = el.getBoundingClientRect();
+    let still = 0;
+    while (performance.now() < end && still < 6) {
+      check();
+      await nextFrame();
+      const r = el.getBoundingClientRect();
+      const full = r.height >= el.offsetHeight * 0.95 && r.width > 0;
+      still = full && Math.abs(r.left - last.left) < 0.5 && Math.abs(r.top - last.top) < 0.5 ? still + 1 : 0;
+      last = r;
+    }
+    return last;
+  }
+
   // A panel's menu: onto its handle, which unfolds into the short toolbar, then the
-  // menu button, which unfolds the rest.
+  // menu button, which unfolds the rest. Null if it didn't open.
   async function openMenu(id) {
     const pane = paneEls.get(id);
+    if (!pane) return null;
     const r = pane.getBoundingClientRect();
     await moveTo(r.left + r.width / 2 + between(-10, 10), r.top + 6);
     await drift(380, 1.5); // the handle unfolds
-    const toggle = pane.querySelector(".bar .toggle").getBoundingClientRect();
-    await moveTo(toggle.left + toggle.width / 2, toggle.top + toggle.height / 2, { ms: 300 });
+    // Until it has (the hub only sees the pointer once it's off the site and on the
+    // handle): rest a little longer, then come at it again.
+    for (let tries = 0; tries < 3 && !pane.classList.contains("revealed"); tries++) {
+      await drift(300, 1.5);
+      if (!pane.classList.contains("revealed")) await moveTo(r.left + r.width / 2 + between(-8, 8), r.top + between(3, 9), { ms: 160 });
+    }
+    const bar = pane.querySelector(".bar");
+    const toggle = pane.querySelector(".bar .toggle");
+    // One click only: a second one could land on the menu unfolding under it.
+    const t = await settled(toggle);
+    await moveTo(t.left + t.width / 2, t.top + t.height / 2, { ms: 300 });
     await hold(between(180, 260));
     await clickHere();
-    const bar = pane.querySelector(".bar");
+    await waitFor(() => bar.classList.contains("open"), 400);
+    if (!bar.classList.contains("open")) {
+      console.warn("[autopilot] a panel's menu didn't open; opening it directly");
+      revealBar(pane);
+      setBarOpen(bar, true);
+    }
     await waitFor(() => bar.classList.contains("settled"), 900);
     await hold(between(150, 250));
     return pane;
@@ -633,14 +694,54 @@
 
   // Click a toolbar button, resting on it long enough for its tooltip.
   async function clickButton(pane, action) {
-    const r = pane.querySelector(`.bar [data-action="${action}"]`).getBoundingClientRect();
+    const button = pane.querySelector(`.bar [data-action="${action}"]`);
+    const r = await settled(button);
     await moveTo(r.left + r.width / 2 + between(-2, 2), r.top + r.height / 2 + between(-2, 2), { ms: between(380, 520) });
     await drift(between(550, 700), 0.8);
     await clickHere();
   }
 
-  // Split the biggest panel (right if it's wide, below if it's tall), look at the new
-  // empty panel, then delete it: the layout is as it was.
+  // Typing into the focused field, a key at a time, the way the browser does it (a
+  // key replaces the selection, here the address completed after the caret), so the
+  // hub's suggestions answer each key.
+  async function typeText(input, text) {
+    for (const ch of text) {
+      await hold(between(120, 220));
+      input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: ch, bubbles: true, cancelable: true }));
+      const caret = input.selectionStart ?? input.value.length;
+      input.value = input.value.slice(0, caret) + ch;
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: ch, bubbles: true }));
+    }
+  }
+
+  // The site the autopilot adds to the new panel: what it types, from SITES.
+  const ADD_SITE = "cosm"; // cosmos.so
+
+  // An empty panel's "Add a site": click it, type the start of a site, take the
+  // completed address, and give the site a few seconds to load.
+  async function addSite(id) {
+    const pane = paneEls.get(id);
+    const r = pane?.querySelector(".empty")?.getBoundingClientRect();
+    if (!r) return;
+    await moveTo(r.left + r.width / 2 + between(-12, 12), r.top + r.height / 2 + between(-6, 10));
+    await drift(between(600, 800)); // its "Add a site" hint slides in
+    await clickHere();
+    await waitFor(() => editor.open, 1000);
+    if (!editor.open) {
+      console.warn("[autopilot] the click didn't open Add a site; opening it directly");
+      openEditor(id);
+    }
+    await hold(between(400, 550));
+    await typeText(urlInput, ADD_SITE);
+    await hold(between(800, 1000)); // the suggestions
+    urlInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
+    await waitFor(() => !editor.open, 600);
+    await drift(between(3200, 3600)); // the site loads
+  }
+
+  // Split the biggest panel (right if it's wide, below if it's tall), add a site to
+  // the new panel, then delete it: the layout is as it was.
   async function splitAndDelete() {
     const target = leaves(tree)
       .map((l) => ({ id: l.id, ...slots.get(l.id) }))
@@ -648,17 +749,14 @@
     if (!target) return;
     const before = shapeOf(tree);
     let pane = await openMenu(target.id);
+    if (!pane) return;
     await clickButton(pane, target.w >= target.h * 1.1 ? "split-row" : "split-col");
     const parent = find(target.id)?.parent;
     const fresh = parent?.b;
     if (!fresh || fresh.type !== "leaf" || fresh.url) return; // didn't split; the pass puts it right
-    // Away from the open toolbar, so it folds back, and a look at the new panel.
-    const s = slots.get(fresh.id);
-    const box = hubBox();
-    await moveTo(box.left + s.x + s.w * between(0.4, 0.6), box.top + s.y + s.h * between(0.55, 0.7));
-    await drift(between(1300, 1600));
+    await addSite(fresh.id);
     pane = await openMenu(fresh.id);
-    await clickButton(pane, "close");
+    if (pane) await clickButton(pane, "close"); // else the pass puts the layout back
     await hold(between(900, 1100));
     if (shapeOf(tree) !== before) console.warn("[autopilot] split and delete left a different layout");
   }
@@ -718,6 +816,7 @@
     }
     if (shapeOf(tree) === shapeOf(start)) await splitAndDelete();
     // Whatever happened, the pass ends on the layout it started with.
+    if (editor.open) editor.close();
     if (shapeOf(tree) !== shapeOf(start)) {
       tree = structuredClone(start);
       glide();
@@ -739,7 +838,7 @@
     const socket = await connectHelper();
     try {
       if (socket) {
-        console.info("[autopilot] driving the real mouse (scripts/autopilot-mouse.py)");
+        console.info(`[autopilot] driving the real mouse (scripts/autopilot-mouse.py); adds "${ADD_SITE}" to the split panel`);
         await startReal(socket);
       } else {
         document.documentElement.classList.add("autopilot");
@@ -751,6 +850,7 @@
     }
     if (pressed) release();
     if (drag) endDrag(true);
+    if (editor.open) editor.close();
     tree = structuredClone(start);
     render();
     save();
