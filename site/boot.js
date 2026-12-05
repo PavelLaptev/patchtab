@@ -24,4 +24,6 @@
     document.body.append(s);
   });
   for (const src of ["settings.js", "mesh.js", "site/demo.js", "newtab.js"]) await load(src);
+  // Recording mode (dev-record.js), only when asked for: /site/?record
+  if (new URLSearchParams(location.search).has("record")) await load("dev-record.js");
 })();
