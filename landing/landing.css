@@ -216,14 +216,14 @@ a { color: inherit; text-decoration: none; }
 /* The box is the hub's rounded frame in the video. The video is bigger: it has
    the recording's dark margin (the page's colour) on every side, so a panel held
    past the hub's edge still shows. Its outer edge fades into the page.
-   Measured from the video (3084 × 2018, the recording at full size): the hub
-   is 2696 px wide, 194 px in from the left and 195 px down; its corners are
+   Measured from the video (3144 × 2030, the recording at full size): the hub
+   is 2800 × 1685 px, 172 px in from the left and from the top; its corners are
    about 11u. */
 .window {
   --u: calc(100cqw / 829);
   position: relative;
   display: block;
-  height: calc(500.6 * var(--u));
+  height: calc(498.88 * var(--u));
   border-radius: calc(11 * var(--u));
   transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -233,12 +233,12 @@ a { color: inherit; text-decoration: none; }
 .window-video {
   --fade: calc(44 * var(--u));
   position: absolute;
-  left: calc(-59.65 * var(--u));
-  top: calc(-59.96 * var(--u));
+  left: calc(-50.92 * var(--u));
+  top: calc(-50.92 * var(--u));
   display: block;
-  width: calc(948.31 * var(--u));
+  width: calc(930.85 * var(--u));
   height: auto;
-  aspect-ratio: 3084 / 2018;
+  aspect-ratio: 3144 / 2030;
   pointer-events: none;
   -webkit-mask-image:
     linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent),
@@ -271,7 +271,7 @@ a { color: inherit; text-decoration: none; }
   .note { margin-top: 28px; }
   .window-frame { margin-top: 40px; margin-bottom: 32px; }
   /* The whole shot fits here: leave room for the video's margin under the hub. */
-  .window { margin-bottom: calc(44 * var(--u)); }
+  .window { margin-bottom: calc(36 * var(--u)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
