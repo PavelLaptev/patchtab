@@ -29,7 +29,7 @@ const UNITS = [
   { tag: "S", tagSize: 0.42, get: (d) => d.getSeconds(), mod: 60, shape: "pill", past: 0.85, now: 1.3, keep: 20, tone: [0.32, 0.62], outline: true, area: 1.31 },
 ];
 
-let W = 0, H = 0, dpr = 1, engine = null, kinds = [];
+let W = 0, H = 0, dpr = 1, engine = null, kinds = [], walls = [];
 let frame = 0, last = performance.now(), acc = 0;
 let INK = [17, 17, 17], FACE = [250, 250, 250];
 const FONT = getComputedStyle(document.body).fontFamily;
@@ -115,37 +115,72 @@ function placeCurrent(kind, at) {
   return c;
 }
 
-// The panel: walls, sizes, then the pile: restored if this panel size was seen before,
-// else the pile it had a moment ago (a resize) fitted to the new size, else a new one.
-// A new pile takes a quarter of a second of physics, and this page shares the hub's
-// thread, so a resize mustn't build one: the hub would stall mid-drag.
-function setup() {
-  const before = pileState();
-  readColors();
+// The panel's size and the canvas's, and the base size that makes every shape
+// together cover FILL of the panel.
+function measure() {
   W = innerWidth;
   H = innerHeight;
   dpr = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
+  const total = UNITS.reduce((a, u) => a + u.area * (u.keep * u.past * u.past * 0.82 + u.now * u.now), 0);
+  return Math.sqrt((FILL * W * H) / total);
+}
+
+// The walls: long enough for any panel, so a resize only moves them.
+const WALL = 300, WALL_LONG = 20000;
+function placeWalls() {
+  const [bottom, top, left, right] = walls;
+  Body.setPosition(bottom, { x: W / 2, y: H + WALL / 2 - 4 });
+  Body.setPosition(top, { x: W / 2, y: 4 - WALL / 2 });
+  Body.setPosition(left, { x: 4 - WALL / 2, y: H / 2 });
+  Body.setPosition(right, { x: W - 4 + WALL / 2, y: H / 2 });
+}
+
+// The panel: walls, sizes, then the pile, restored if this panel size was seen before.
+function setup() {
+  readColors();
+  const base = measure();
 
   engine = Engine.create({ enableSleeping: false, positionIterations: 12, velocityIterations: 8 });
   engine.gravity.scale = GRAVITY;
-  const wall = { isStatic: true }, T = 300;
-  Composite.add(engine.world, [
-    Bodies.rectangle(W / 2, H + T / 2 - 4, W * 2, T, wall),
-    Bodies.rectangle(W / 2, 4 - T / 2, W * 2, T, wall),
-    Bodies.rectangle(4 - T / 2, H / 2, T, H * 3, wall),
-    Bodies.rectangle(W - 4 + T / 2, H / 2, T, H * 3, wall),
-  ]);
+  const wall = { isStatic: true };
+  walls = [
+    Bodies.rectangle(0, 0, WALL_LONG, WALL, wall),
+    Bodies.rectangle(0, 0, WALL_LONG, WALL, wall),
+    Bodies.rectangle(0, 0, WALL, WALL_LONG, wall),
+    Bodies.rectangle(0, 0, WALL, WALL_LONG, wall),
+  ];
+  Composite.add(engine.world, walls);
+  placeWalls();
 
-  // The base size that makes every shape together cover FILL of the panel.
-  const total = UNITS.reduce((a, u) => a + u.area * (u.keep * u.past * u.past * 0.82 + u.now * u.now), 0);
-  const base = Math.sqrt((FILL * W * H) / total);
   const d = new Date();
   kinds = UNITS.map((u) => ({ u, now: base * u.now, past: base * u.past, value: u.get(d), current: null, pile: [] }));
 
-  if (!restore(readSaved()[`${W}x${H}`]) && !restore(refit(before), true)) fill();
+  if (!restore(readSaved()[`${W}x${H}`])) fill();
   frame = 0;
+}
+
+// A resize, live, as the panel's edge moves: the walls move with the edges, shapes
+// left outside are nudged back in, and every shape eases to its new size (tick), so
+// the pile shifts and settles instead of being rebuilt.
+function resize() {
+  if (innerWidth === W && innerHeight === H) return;
+  const base = measure();
+  placeWalls();
+  for (const k of kinds) {
+    k.now = base * k.u.now;
+    k.past = base * k.u.past;
+    for (const b of k.pile) if (!b.dying) keepInside(b);
+    if (k.current) keepInside(k.current);
+  }
+}
+
+function keepInside(b) {
+  const { min, max } = b.bounds;
+  const dx = Math.max(0, 4 - min.x) - Math.max(0, max.x - (W - 4));
+  const dy = Math.max(0, 4 - min.y) - Math.max(0, max.y - (H - 4));
+  if (dx || dy) Body.setPosition(b, { x: b.position.x + dx, y: b.position.y + dy });
 }
 
 // The first time a panel has this size: drop the recent past in, place the current
@@ -191,14 +226,11 @@ function readSaved() {
   try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; }
 }
 
-// The pile's shapes as they lie now, in the panel size they're in; null before there's
-// a whole pile.
+// The pile's shapes as they lie now; null before there's a whole pile.
 function pileState() {
   if (!engine || !kinds.every((k) => k.current)) return null;
   const r = (n) => Math.round(n * 10) / 10;
   return {
-    w: W,
-    h: H,
     kinds: kinds.map((k) => ({
       pile: k.pile.filter((b) => !b.dying).map((b) => [r(b.position.x), r(b.position.y), r(b.angle * 100) / 100, r(b.target * 100) / 100]),
       current: [r(k.current.position.x), r(k.current.position.y), r(k.current.angle * 100) / 100],
@@ -217,22 +249,7 @@ function save() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(all)); } catch {}
 }
 
-// A pile from another panel size, its shapes moved in proportion to the new one.
-function refit(state) {
-  if (!state) return null;
-  const sx = W / state.w, sy = H / state.h;
-  return {
-    kinds: state.kinds.map((k) => ({
-      pile: k.pile.map(([x, y, angle, target]) => [x * sx, y * sy, angle, target]),
-      current: [k.current[0] * sx, k.current[1] * sy, k.current[2]],
-    })),
-  };
-}
-
-// `fitted`: a pile moved over from another size. Its shapes now have this size's
-// proportions and may overlap a little, so its speeds are kept in check as it settles
-// (whatever is left settles in the first frames, as the pile always does).
-function restore(saved, fitted = false) {
+function restore(saved) {
   if (!saved || saved.kinds?.length !== kinds.length) return false;
   kinds.forEach((k, i) => {
     const s = saved.kinds[i];
@@ -246,10 +263,7 @@ function restore(saved, fitted = false) {
     placeCurrent(k, { x, y, angle }).born = -999;
     relabel(k, k.value);
   });
-  for (let i = 0; i < 60; i++) {
-    Engine.update(engine, STEP);
-    if (fitted) capSpeeds();
-  }
+  for (let i = 0; i < 60; i++) Engine.update(engine, STEP);
   return true;
 }
 
@@ -350,11 +364,15 @@ function tick(now) {
       else relabel(k, v); // the tab was asleep: no catching up with pops
       continue;
     }
-    const c = k.current;
+    // The current shape grows in after a pop, and eases to a new size after a resize.
+    const c = k.current, want = k.now / c.size;
     if (c.growing) {
-      setScale(c, Math.min(1, c.k + (1 - c.k) * 0.16 + 0.01));
-      if (c.k >= 0.999) { setScale(c, 1); c.growing = false; }
+      setScale(c, Math.min(want, c.k + (want - c.k) * 0.16 + 0.01 * want));
+      if (c.k >= want * 0.999) { setScale(c, want); c.growing = false; }
       if (k.u.shape === "circle") Body.setInertia(c, Infinity); // scaling resets it
+    } else if (Math.abs(want - c.k) > 0.002) {
+      setScale(c, c.k + (want - c.k) * 0.2);
+      if (k.u.shape === "circle") Body.setInertia(c, Infinity);
     }
     // Current pills tip a little but stand themselves back up.
     if (k.u.shape !== "circle" && Math.abs(c.angle) > 0.02) Body.setAngularVelocity(c, c.angularVelocity * 0.9 - c.angle * 0.02);
@@ -417,10 +435,13 @@ function step(now) {
 setup();
 requestAnimationFrame((t) => { last = t; step(t); });
 
+// The pile of the size it had is kept; the new size's is saved once it stops changing.
 let resizing;
 addEventListener("resize", () => {
+  if (!resizing) save();
   clearTimeout(resizing);
-  resizing = setTimeout(() => { save(); setup(); }, 150);
+  resize();
+  resizing = setTimeout(() => { resizing = null; save(); }, 400);
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", readColors);
 addEventListener("pagehide", save);
