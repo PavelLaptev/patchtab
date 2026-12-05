@@ -15,7 +15,9 @@
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: flex;
     flex-direction: column;
-    padding: clamp(28px, 5vw, 52px);
+    /* Grows with the panel, by its shorter side (a wide, short panel stays tight),
+       up to 40px. */
+    padding: clamp(24px, min(5vw, 6vh), 40px);
     gap: clamp(14px, 2.4vh, 22px);
     overflow: auto;
     scrollbar-width: none;
@@ -35,7 +37,7 @@
   .source svg { width: 14px; height: 14px; flex: none; }
   .source:hover, .source:focus-visible { color: #fff; }
   h1 { margin: 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; }
-  h1 em { font-style: normal; color: #d7ff3a; }
+  h1 em { font-style: normal; color: #bbccbc; }
   /* One lit box behind the steps: it sits on the next step to do and travels to the
      step you point at (not done ones) and back when you leave the list; that step's
      description opens while the others' close. */
@@ -95,8 +97,8 @@
   li.done { color: rgba(255, 255, 255, 0.4); }
   li.done .title { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.3); }
   li.done .tick {
-    border-color: #dffe62;
-    background-color: #dffe62;
+    border-color: #b0cbb3;
+    background-color: #b0cbb3;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 9.07692L7.83864 13.2108C8.23427 13.6369 8.90859 13.6369 9.30422 13.2108L16 6' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E");
     background-position: -1.5px -1.5px; /* the check sits in the full 20px box, under the border */
     animation: tick-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
@@ -128,19 +130,19 @@
     transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
   }
   .link:hover, .link:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.5); }
-  body.finished h1 em { color: #d7ff3a; }
+  body.finished h1 em { color: #bbccbc; }
   /* Closing empties the panel; once you've done every step it's the lit button. */
   body.finished #close {
     padding: 12px 20px 13px; border-radius: 999px;
-    background: #d7ff3a; border-color: #d7ff3a; color: #111; font-weight: 600;
+    background: #b0cbb3; border-color: #b0cbb3; color: #161616; font-weight: 600;
   }
-  body.finished #close:hover { background: #e6ff85; border-color: #e6ff85; }
+  body.finished #close:hover { background: #c6d9c8; border-color: #c6d9c8; }
 </style>
 </head>
 <body>
   <div class="top">
     <p class="eyebrow">Patchtab <img class="logo" src="../icons/patchtab/icon.svg" alt="" width="16" height="16"> a new tab extension</p>
-    <a class="source" href="https://github.com/PavelLaptev/peeli" target="_blank" rel="noopener">
+    <a class="source" href="https://github.com/PavelLaptev/patchtab" target="_blank" rel="noopener">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       Source
     </a>
