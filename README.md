@@ -2,7 +2,7 @@
 
 A Chrome extension that turns the new tab page into a tiled hub of live websites.
 
-**[Add Patchtab to Chrome](https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl)** · [Try the demo](https://pavellaptev.me/peeli/)
+**[Add Patchtab to Chrome](https://chromewebstore.google.com/detail/patchtab/glcdbalkeghepeofoncficepclopbdgl)** · [Try the demo](https://pavellaptev.me/patchtab/)
 
 - Start from a 3-panel layout (one large panel on the left, two stacked on the right)
 - Split any panel right or below, as many times as you like
@@ -41,13 +41,19 @@ When loaded unpacked, `dev-reload.js` watches the extension's files and hot relo
 
 Remove the `dev-reload.js` script tag from `newtab.html` to turn it off.
 
+For screen recordings (the landing page's video), `dev-record.js` has a recording mode: the hub sits in a rounded box on the landing page's dark background, with room around it so a held panel can go past the box's edge. Press Alt+Shift+R in the hub to turn it on or off (it's remembered), or open `newtab.html?record`. `?record=160` sets the room in pixels (default 120), and `&light` forces the light hub on a dark system. While it's on, type-to-go suggests a set list of well-known sites instead of your history, and the hot reload pauses. For a looping video, Alt+Shift+P (or `&autopilot` in the address) starts an autopilot: it drags two panels away and back and drags the gap back, then splits the biggest panel from its menu and deletes the new one, so each pass ends exactly as it began; press it again to stop. On its own it draws its cursor in the page. For a recorder that follows the real pointer (Screen Studio), first run `python3 scripts/autopilot-mouse.py` in a terminal that has Accessibility access (System Settings → Privacy & Security → Accessibility): the autopilot then moves and clicks with the real mouse, and moving the mouse yourself stops it. Keep the browser zoom at 100%. Like `dev-reload.js`, these are left out of the store build.
+
 ## Website demo
 
 `site/` is the website: a live demo where the page is the hub itself, running the extension's own `newtab.html`, `newtab.css`, `newtab.js` and `mesh.js`. It starts like a new hub, with the tutorial (`widgets/tutorial.html`, the same panel the extension opens with). Because a website can't embed most real sites, the demo's other panels hold the extension's built-in clock, or a stand-in card for any other site (`site/pages/stand-in.html`). In a narrow window its panels start stacked; phones, touch tablets and short windows get a short note instead.
 
 - `site/boot.js` takes the markup from `newtab.html` and loads the scripts, so the demo never drifts from the extension.
 - `site/demo.js` sets `globalThis.hubDemo` (its storage key, pictures of its pages for the bending sheet, its suggestions, the stand-in for other sites) and gives the stand-in card the store link.
-- The Chrome Web Store link lives in `site/demo.js` (`CHROME_STORE_URL`).
+- The Chrome Web Store link lives in `site/demo.js` (`CHROME_STORE_URL`), and on the landing page: its two "Add to Chrome" buttons and the video of the hub.
+
+The repository root's `index.html` is the landing page: one screen with no scrolling, and links to the demo. Its styles, fonts, the looping video of the hub (`landing/video/`: a seamless loop of the autopilot, recorded in recording mode, as AV1 WebM with an H.264 MP4 fallback and a poster) and the animated WebGL icon beside the wordmark (`landing/metal-logo.js`, which starts from the icon's own SVG) live in `landing/`. Without WebGL the icon falls back to `icons/patchtab/icon.svg`.
+
+For work on the website, `python3 scripts/dev-server.py` serves the repository root on port 4818 with hot reload: a CSS change swaps the styles in place, and any other change reloads the page.
 
 To try it, serve the repository root and open `/site/`:
 
