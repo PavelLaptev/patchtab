@@ -16,13 +16,14 @@ Your new tab as panels of the sites you use, side by side. Peel a panel off and 
 
 **Description:**
 
-Patchtab turns your new tab into panels of the sites you use every day, side by side and live: your inbox next to your calendar, a doc next to its notes, music in the corner.
+Patchtab turns your new tab into live panels of the sites you use every day, side by side: your inbox next to your calendar, a doc next to its notes, music in the corner.
 
-• Your sites, side by side. Each panel holds a real, working site. Pick one for every panel and Patchtab remembers your layout.
-• Peel it off, stick it anywhere. Grab a panel by its handle and drag it; the others make room as you move it. Let go and it sticks.
-• Split any panel in two. Open a panel's menu to split it right or below, or maximise it.
-• Just type. Start typing anywhere on the page to search or go to a site. Sites you visit often, have bookmarked or have open come up first.
-• A built-in clock. Type "clock" when picking a site for a panel.
+• Real sites, side by side. Each panel holds a working site, signed in as you. Patchtab remembers your layout across tabs and restarts.
+• Peel it off, stick it anywhere. Grab a panel by its handle and it peels off the page like a sticker. The other panels make room as you move it; let go and it presses back down.
+• Split, resize, rearrange. Split any panel right or below, drag the gaps to resize, and double-click a gap to even out both sides. A panel's menu also maximises or deletes it.
+• Just type. Start typing anywhere on the page, even right after opening a new tab, to search or go to a site. The sites you visit most, have bookmarked or have open come up first, and the address completes as you type.
+• A clock that's fun to watch. Type "clock" when picking a site for a panel: the current hour, minute and second pop up in a pile of their recent past.
+• Learn it in a minute. A new tab starts with a short tutorial that ticks off each step as you try it.
 • Make it yours. Turn suggestions, animations and keyboard hints on or off, or start over with fresh panels.
 
 No account, no tracking. Your history and bookmarks are only read on your computer to suggest sites, and never leave it.
