@@ -115,8 +115,12 @@ function placeCurrent(kind, at) {
   return c;
 }
 
-// The panel: walls, sizes, then the pile, restored if this panel size was seen before.
+// The panel: walls, sizes, then the pile: restored if this panel size was seen before,
+// else the pile it had a moment ago (a resize) fitted to the new size, else a new one.
+// A new pile takes a quarter of a second of physics, and this page shares the hub's
+// thread, so a resize mustn't build one: the hub would stall mid-drag.
 function setup() {
+  const before = pileState();
   readColors();
   W = innerWidth;
   H = innerHeight;
@@ -140,7 +144,7 @@ function setup() {
   const d = new Date();
   kinds = UNITS.map((u) => ({ u, now: base * u.now, past: base * u.past, value: u.get(d), current: null, pile: [] }));
 
-  if (!restore()) fill();
+  if (!restore(readSaved()[`${W}x${H}`]) && !restore(refit(before), true)) fill();
   frame = 0;
 }
 
@@ -187,25 +191,48 @@ function readSaved() {
   try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; }
 }
 
-function save() {
-  if (!engine || !kinds.every((k) => k.current)) return;
+// The pile's shapes as they lie now, in the panel size they're in; null before there's
+// a whole pile.
+function pileState() {
+  if (!engine || !kinds.every((k) => k.current)) return null;
   const r = (n) => Math.round(n * 10) / 10;
-  const all = readSaved();
-  all[`${W}x${H}`] = {
-    at: Date.now(),
+  return {
+    w: W,
+    h: H,
     kinds: kinds.map((k) => ({
       pile: k.pile.filter((b) => !b.dying).map((b) => [r(b.position.x), r(b.position.y), r(b.angle * 100) / 100, r(b.target * 100) / 100]),
       current: [r(k.current.position.x), r(k.current.position.y), r(k.current.angle * 100) / 100],
     })),
   };
+}
+
+function save() {
+  const state = pileState();
+  if (!state) return;
+  const all = readSaved();
+  all[`${W}x${H}`] = { at: Date.now(), kinds: state.kinds };
   // Keep the six sizes used most recently.
   const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
   for (const key of keys.slice(6)) delete all[key];
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(all)); } catch {}
 }
 
-function restore() {
-  const saved = readSaved()[`${W}x${H}`];
+// A pile from another panel size, its shapes moved in proportion to the new one.
+function refit(state) {
+  if (!state) return null;
+  const sx = W / state.w, sy = H / state.h;
+  return {
+    kinds: state.kinds.map((k) => ({
+      pile: k.pile.map(([x, y, angle, target]) => [x * sx, y * sy, angle, target]),
+      current: [k.current[0] * sx, k.current[1] * sy, k.current[2]],
+    })),
+  };
+}
+
+// `fitted`: a pile moved over from another size. Its shapes now have this size's
+// proportions and may overlap a little, so its speeds are kept in check as it settles
+// (whatever is left settles in the first frames, as the pile always does).
+function restore(saved, fitted = false) {
   if (!saved || saved.kinds?.length !== kinds.length) return false;
   kinds.forEach((k, i) => {
     const s = saved.kinds[i];
@@ -219,7 +246,10 @@ function restore() {
     placeCurrent(k, { x, y, angle }).born = -999;
     relabel(k, k.value);
   });
-  for (let i = 0; i < 60; i++) Engine.update(engine, STEP);
+  for (let i = 0; i < 60; i++) {
+    Engine.update(engine, STEP);
+    if (fitted) capSpeeds();
+  }
   return true;
 }
 

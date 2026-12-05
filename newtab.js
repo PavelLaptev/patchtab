@@ -130,7 +130,6 @@ function splitPane(id, dir) {
   clearTimeout(splitPane.snap);
   splitPane.snap = setTimeout(() => split.classList.remove("snappy"), SNAP_MS + 60);
   render();
-  slideOut(fresh.id, id);
   announce("split", { dir });
 }
 
@@ -397,7 +396,8 @@ split.addEventListener("click", (event) => {
       splitPane(id, "col");
       break;
     case "close":
-      poofPane(id);
+      glide(); // the others close the gap
+      closePane(id);
       break;
     case "settings":
       openSettings();
@@ -941,22 +941,11 @@ function liftPlain(pane) {
 
 const PIVOT_SPRING = { stiffness: 420, damping: 32 }; // drop flight: quick, with a small overshoot
 
+// Whether this page may be captured. The first edge check (below) finds out, soon after
+// the hub opens, so a screenshot that's bound to fail is tried at most once.
 let canSnapshot = !!globalThis.chrome?.tabs?.captureVisibleTab;
-let snapshotProbed = false;
 
 const isPermissionError = (err) => /activeTab|permission/i.test(String(err?.message ?? err));
-
-// Find out at load whether this page may be captured, so the new tab page never
-// hides its toolbar for a screenshot that's bound to fail.
-async function probeSnapshot() {
-  if (snapshotProbed || !canSnapshot || document.visibilityState !== "visible") return;
-  snapshotProbed = true;
-  try {
-    await chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, { format: "jpeg", quality: 1 });
-  } catch (err) {
-    if (isPermissionError(err)) canSnapshot = false;
-  }
-}
 
 // An empty card needs no screenshot: draw it, the way newtab.css paints it, at
 // w x h (CSS px) with number `num`. Also used to redraw it for the spot it lands in.
@@ -1022,7 +1011,10 @@ async function snapshotPane(pane) {
   try {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const rect = pane.getBoundingClientRect();
+    // globalThis.hubCapture: a picture taken a moment earlier (dev-record.js's
+    // autopilot, which takes it before its drawn cursor is over the panel).
     const capture = () =>
+      globalThis.hubCapture?.() ||
       chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, { format: "jpeg", quality: 92 });
     // Chrome allows two pictures a second; the edge check may just have taken one.
     const url = await capture().catch(async (err) => {
@@ -1052,14 +1044,27 @@ async function snapshotPane(pane) {
 // Without pictures every panel gets the hairline.
 
 const EDGE_CHECK_DELAY = 900; // after layout changes and page loads settle
-const EDGE_RECHECK = 15000; // sites change colour as you use them
+// Sites change colour as you use them, so the check repeats: every 15 s at first, then,
+// while the pictures keep finding the same, less and less often (up to every 2 min). A
+// picture costs the browser real work, and a hub left open mostly looks the same.
+const EDGE_RECHECK = 15000;
+const EDGE_RECHECK_MAX = 120000;
 const EDGE_CONTRAST = 0.08; // luminance difference (0..1) that still reads as an edge
 const EDGE_SHARE = 0.25; // this much of the edge melting into the hub is enough to outline it
 
 let edgeTimer = 0;
 let edgeBusy = false;
+let edgeRecheck = EDGE_RECHECK;
+let edgeFound = ""; // what the last check found, to tell whether anything changed
 
+// Something changed (layout, a page loaded, the hub came back): check soon, and go
+// back to rechecking often.
 function scheduleEdgeCheck(delay = EDGE_CHECK_DELAY) {
+  edgeRecheck = EDGE_RECHECK;
+  queueEdgeCheck(delay);
+}
+
+function queueEdgeCheck(delay) {
   clearTimeout(edgeTimer);
   edgeTimer = setTimeout(checkEdges, delay);
 }
@@ -1074,9 +1079,10 @@ async function checkEdges() {
   }
   const covered = document.querySelector("dialog[open]") || goForm.classList.contains("open");
   if (edgeBusy || drag || document.hidden || covered) {
-    return scheduleEdgeCheck(EDGE_RECHECK / 3);
+    return queueEdgeCheck(EDGE_RECHECK / 3);
   }
   edgeBusy = true;
+  let found = "";
   try {
     const url = await chrome.tabs.captureVisibleTab(chrome.windows.WINDOW_ID_CURRENT, { format: "jpeg", quality: 60 });
     const full = await createImageBitmap(await (await fetch(url)).blob());
@@ -1113,6 +1119,7 @@ async function checkEdges() {
         if (Math.abs(luminance(data[i], data[i + 1], data[i + 2]) - hub) < EDGE_CONTRAST) melted++;
       }
       pane.classList.toggle("blends", melted / points.length >= EDGE_SHARE);
+      found += `${pane.dataset.id}:${pane.classList.contains("blends") ? 1 : 0} `;
     }
   } catch (err) {
     if (isPermissionError(err)) {
@@ -1122,7 +1129,11 @@ async function checkEdges() {
   } finally {
     edgeBusy = false;
   }
-  if (canSnapshot) scheduleEdgeCheck(EDGE_RECHECK);
+  if (!canSnapshot) return;
+  // The same as last time: wait twice as long for the next one.
+  edgeRecheck = found && found === edgeFound ? Math.min(EDGE_RECHECK_MAX, edgeRecheck * 2) : EDGE_RECHECK;
+  edgeFound = found;
+  queueEdgeCheck(edgeRecheck);
 }
 
 // Sites finishing loading, the hub resizing or coming back into view.
@@ -1130,6 +1141,11 @@ split.addEventListener("load", () => scheduleEdgeCheck(), true);
 addEventListener("resize", () => scheduleEdgeCheck());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) scheduleEdgeCheck();
+});
+// Clicking into a site (the hub loses focus to its panel): it may well change colour
+// as you use it, so the checks go back to their usual pace.
+addEventListener("blur", () => {
+  if (edgeRecheck > EDGE_RECHECK && !edgeBusy) scheduleEdgeCheck(EDGE_RECHECK);
 });
 
 // The pose of a panel lying flat in its slot, grabbed where this drag grabbed it.
@@ -1142,217 +1158,7 @@ function slotPose(slot) {
 
 const EMPTY_SHEET_DARK = 0.35;
 
-// ---------- Split slide ----------
-// A split's new panel peels away from the edge it shares with the panel being split,
-// the way the split goes (out to the right, or down), as a sheet of paper: it starts
-// as a strip tucked just behind that edge and opens out from it into its spot,
-// trailing a little, then presses flat with its edges fluttering, and the panels
-// around it take the knock.
-const SLIDE_TIME = 0.17; // seconds to open out into its spot
-const SLIDE_FROM = 0.3; // how much of its length it starts at
-const SLIDE_TUCK = 14; // px it starts tucked behind the shared edge
-const SLIDE_SCALE = 0.96; // a lifted sheet looks bigger; this keeps it inside the panel's edges
-const SLIDE_TEMPO = 1.7; // its landing plays this much faster than a dropped panel's
-const SLIDE_BOUNCE = 0.25; // ... and its edges hop this much as high
-const SLIDE_SHADOW = 0.45; // ... and its shadow is this light: it never leaves the page much
 const SNAP_MS = 170; // the split panel shrinking into its half (newtab.css, #split.snappy)
-const THUMP = 7; // px the panels next to it are knocked away by
-const THUMP_MS = 220;
-
-function slideOut(id, fromId) {
-  const pane = paneEls.get(id), from = paneEls.get(fromId);
-  const slot = slots.get(id), fromSlot = slots.get(fromId);
-  if (!pane || !from || !slot || !fromSlot || reducedMotion.matches || !Settings.get().peel || drag || wiggle.pane) return;
-  const image = drawEmptyCard(slot.w, slot.h, pane.querySelector(".num").textContent);
-  const look = { outline: false, tempo: SLIDE_TEMPO, bounce: SLIDE_BOUNCE, shadow: SLIDE_SHADOW };
-  if (!Mesh.begin(split, image, null, EMPTY_SHEET_DARK, false, look)) return;
-  pane.classList.add("meshed");
-  from.classList.add("over-sheet"); // its tucked end stays behind the split panel
-  // Along the split (x for a split to the right, y for one below), the sheet's near
-  // end goes from just behind the shared edge to on it, and its length from a strip
-  // to the whole spot; across it, it keeps to the spot.
-  const across = slot.x >= fromSlot.x + fromSlot.w - 1; // a split to the right (else below)
-  const pose = (t, scale) => {
-    const length = (across ? slot.w : slot.h) * (SLIDE_FROM + (1 - SLIDE_FROM) * t);
-    const mid = (across ? slot.x : slot.y) - SLIDE_TUCK * (1 - t) + length / 2;
-    return across
-      ? { px: mid, py: slot.y + slot.h / 2, gx: 0.5, gy: 0.5, w: length, h: slot.h * scale, angle: 0 }
-      : { px: slot.x + slot.w / 2, py: mid, gx: 0.5, gy: 0.5, w: slot.w * scale, h: length, angle: 0 };
-  };
-  let start = 0, last = 0, landed = false;
-  const done = () => {
-    pane.classList.remove("meshed");
-    from.classList.remove("over-sheet");
-  };
-  const step = (now) => {
-    // A drag picked something up meanwhile: the sheet is its now.
-    if (drag || wiggle.pane) return done();
-    if (!start) start = last = now;
-    const dt = Math.min(0.05, (now - last) / 1000) || 1 / 60;
-    last = now;
-    const u = Math.min(1, (now - start) / 1000 / SLIDE_TIME);
-    const t = 1 - (1 - u) ** 5; // shoots out, then stops hard in its spot
-    if (!landed && u >= 1) {
-      landed = Mesh.stick(pose(1, 1));
-      from.classList.remove("over-sheet");
-      thump(id);
-    }
-    Mesh.frame(pose(t, SLIDE_SCALE + (1 - SLIDE_SCALE) * t), dt);
-    if (Mesh.settled()) {
-      done();
-      Mesh.end(false);
-      return;
-    }
-    requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
-// ---------- Delete poof ----------
-// A deleted panel goes in a puff of smoke: it shrinks, blurs and fades out while soft
-// clouds burst from where it was, drift out and up, grow and thin away; the others
-// glide in to fill its place at once, under it.
-const POOF_SHRINK_MS = 160;
-const POOF_LIFE = [0.28, 0.45]; // seconds a cloud lasts (random in between)
-const POOF_RISE = 40; // px/s every cloud drifts up
-const POOF_SPEED = 1.4; // how hard the clouds are thrown out
-const POOF_AIR = 7; // how fast the air slows them (per second)
-
-let poofLayer = null, poofClouds = [], poofFrame = 0;
-
-function poofPane(id) {
-  const pane = paneEls.get(id), slot = slots.get(id), found = find(id);
-  const plain = reducedMotion.matches || !Settings.get().peel || drag || wiggle.pane;
-  if (!pane || !slot || !found?.parent || plain) return closePane(id); // the last panel just empties
-  if (pane.classList.contains("poofing")) return;
-  const box = split.getBoundingClientRect();
-  puff(box.left + slot.x, box.top + slot.y, slot.w, slot.h);
-  // It leaves the layout now, so the others start closing the gap at once; its element
-  // stays behind, on top of them, just long enough to vanish.
-  pane.classList.add("poofing");
-  paneEls.delete(id);
-  glide();
-  closePane(id);
-  pane
-    .animate(
-      [
-        { transform: "scale(1)", opacity: 1, filter: "blur(0)" },
-        { transform: "scale(0.86)", opacity: 0.8, filter: "blur(2px)", offset: 0.4 },
-        { transform: "scale(0.7)", opacity: 0, filter: "blur(6px)" },
-      ],
-      { duration: POOF_SHRINK_MS, easing: "cubic-bezier(0.3, 0, 0.6, 1)", fill: "forwards" },
-    )
-    .finished.catch(() => {})
-    .finally(() => pane.remove());
-}
-
-// Clouds over the panel's rect (window px), thrown out from its middle.
-function puff(x, y, w, h) {
-  if (!poofLayer) {
-    poofLayer = document.createElement("canvas");
-    poofLayer.id = "poof-layer";
-    document.body.append(poofLayer);
-  }
-  const dpr = devicePixelRatio || 1;
-  poofLayer.width = Math.round(innerWidth * dpr);
-  poofLayer.height = Math.round(innerHeight * dpr);
-
-  const cx = x + w / 2, cy = y + h / 2;
-  const size = Math.min(w, h);
-  const count = Math.round(Math.min(22, Math.max(10, (w * h) / 12000)));
-  const rand = (a, b) => a + Math.random() * (b - a);
-  for (let i = 0; i < count; i++) {
-    // Start inside the panel, gathered toward its middle; the first few are the
-    // big soft burst right in the middle.
-    const core = i < 3;
-    const spread = core ? 0.2 : 0.8;
-    const sx = cx + (Math.random() - 0.5) * w * spread * Math.sqrt(Math.random());
-    const sy = cy + (Math.random() - 0.5) * h * spread * Math.sqrt(Math.random());
-    const away = Math.atan2(sy - cy, sx - cx) + rand(-0.35, 0.35);
-    const speed = ((core ? rand(0.05, 0.12) : rand(0.32, 0.48)) * size + 40) * POOF_SPEED; // px/s
-    const r = Math.max(30, Math.min(110, size * 0.2)) * (core ? rand(1.4, 1.7) : rand(0.85, 1.15));
-    // Two soft, overlapping blobs: a rounded puff rather than a perfect disc.
-    const blobs = Array.from({ length: 2 }, () => ({ dx: rand(-0.3, 0.3), dy: rand(-0.22, 0.22), k: rand(0.78, 0.95) }));
-    poofClouds.push({
-      x: sx, y: sy, vx: Math.cos(away) * speed, vy: Math.sin(away) * speed,
-      r, grow: rand(1.5, 2.2), life: rand(...POOF_LIFE), age: 0, blobs,
-      rim: Math.round(rand(200, 218)), // the soft grey toward its edge, so white reads on white
-    });
-  }
-  if (!poofFrame) {
-    let last = performance.now();
-    const step = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      try {
-        drawPuffs(dt, dpr);
-      } finally {
-        poofFrame = poofClouds.length ? requestAnimationFrame(step) : 0;
-      }
-    };
-    poofFrame = requestAnimationFrame(step);
-  }
-}
-
-function drawPuffs(dt, dpr) {
-  const ctx = poofLayer.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, innerWidth, innerHeight);
-  poofClouds = poofClouds.filter((c) => c.age < c.life);
-  const blobs = [];
-  for (const c of poofClouds) {
-    c.age += dt;
-    if (c.age < 0 || c.age >= c.life) continue;
-    const t = c.age / c.life;
-    // Thrown out fast, slowing as the air takes it; drifting up the whole time.
-    const slow = Math.exp(-POOF_AIR * c.age);
-    c.x += c.vx * slow * dt;
-    c.y += (c.vy * slow - POOF_RISE) * dt;
-    const r = c.r * (1 + (c.grow - 1) * (1 - (1 - t) ** 2));
-    const alpha = (1 - t) ** 1.6; // there at once, thinning away
-    for (const b of c.blobs) blobs.push([c.x + b.dx * r, c.y + b.dy * r, r * b.k, alpha, c.rim]);
-  }
-  // Soft and round, from a solid middle out to nothing (no edge to read as a ring).
-  const blob = (x, y, r, color, a) => {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(${color}, ${color}, ${color}, ${a})`);
-    g.addColorStop(0.5, `rgba(${color}, ${color}, ${color}, ${a * 0.75})`);
-    g.addColorStop(1, `rgba(${color}, ${color}, ${color}, 0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  // The whole poof's shaded underside first (lit from the top left), then the white
-  // over it, so the clouds shade as one soft mass instead of each being outlined.
-  for (const [x, y, r, a, rim] of blobs) blob(x + r * 0.14, y + r * 0.22, r * 0.95, rim, a * 0.45);
-  for (const [x, y, r, a] of blobs) blob(x - r * 0.06, y - r * 0.08, r * 0.9, 255, a * 0.95);
-}
-
-// The knock of a landing: every other panel jumps away from the new one's centre and
-// settles back, the nearest the most.
-function thump(id) {
-  const from = slots.get(id);
-  if (!from) return;
-  const cx = from.x + from.w / 2, cy = from.y + from.h / 2;
-  const { width, height } = split.getBoundingClientRect();
-  const reach = Math.hypot(width, height);
-  for (const [other, s] of slots) {
-    const pane = paneEls.get(other);
-    if (other === id || !pane || pane.classList.contains("wiggling")) continue;
-    const dx = s.x + s.w / 2 - cx, dy = s.y + s.h / 2 - cy;
-    const d = Math.hypot(dx, dy) || 1;
-    const push = THUMP * Math.max(0.25, 1 - d / reach);
-    pane.animate(
-      [
-        { transform: "translate(0, 0)" },
-        { transform: `translate(${(dx / d) * push}px, ${(dy / d) * push}px)`, offset: 0.22 },
-        { transform: "translate(0, 0)" },
-      ],
-      { duration: THUMP_MS, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
-    );
-  }
-}
 
 // `peel`: the panel is still lying in its slot, so peel it off from there
 // (a drag always waits for its picture, so it always does).
@@ -1533,6 +1339,9 @@ function endDrag(commit) {
     previewDrop(current.zone);
   }
   drag = null;
+  // The sheet already has the picture (it went to the GPU when it was picked up), so
+  // its decoded copy can go now rather than whenever it's collected.
+  current.image?.close?.();
   document.body.classList.remove("swapping");
   dragOrigin.classList.remove("show");
   dropLabel.style.transform = "";
@@ -1656,7 +1465,6 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || globalThis.hubRedirecting) return;
   allowFraming();
-  probeSnapshot();
 });
 
 // ---------- Type to go ----------
@@ -1760,16 +1568,59 @@ const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/
 // Recently visited pages, read once and reused while you type (refreshed after a
 // minute). Chrome's own text search of history favours old pages over sites you use
 // every day, so those come from here: "yo" finds YouTube even with older matches.
+// They're ranked on every key, thousands of them, so each is prepared once as it's
+// read (pageIndex): its address and title lowercased, ready to match.
 const RECENT_PAGES = 3000;
 let recentPages = null;
 let recentAt = 0;
 function recentHistory(api) {
-  if (!api?.history?.search) return [];
+  if (!api?.history?.search) return new Map();
   if (!recentPages || Date.now() - recentAt > 60_000) {
     recentAt = Date.now();
-    recentPages = api.history.search({ text: "", startTime: 0, maxResults: RECENT_PAGES }).catch(() => []);
+    recentPages = api.history
+      .search({ text: "", startTime: 0, maxResults: RECENT_PAGES })
+      .then(pageIndex)
+      .catch(() => new Map());
   }
   return recentPages;
+}
+
+// Sites open in other tabs, read once while you type (a few seconds) rather than on
+// every key.
+let openTabs = null;
+let openTabsAt = 0;
+function openTabList(api) {
+  if (HUB_DEMO || !api?.tabs?.query) return [];
+  if (!openTabs || Date.now() - openTabsAt > 10_000) {
+    openTabsAt = Date.now();
+    openTabs = api.tabs.query({}).catch(() => []);
+  }
+  return openTabs;
+}
+
+// Pages that can be suggested: web pages and the built-in panels.
+const suggestable = (url) => !!url && (/^https?:/i.test(url) || !!builtIn(url));
+
+// What a page is matched and ranked by, worked out once.
+function preparePage(page) {
+  page.hay = `${page.url} ${page.title}`.toLowerCase();
+  page.lowTitle = page.title.toLowerCase();
+  return page;
+}
+
+// History items, by address, prepared for matching.
+function pageIndex(items) {
+  const index = new Map();
+  for (const v of items) {
+    if (!suggestable(v.url)) continue;
+    let page = index.get(v.url);
+    if (!page) index.set(v.url, (page = { url: v.url, title: "", visits: 0, typed: 0, bookmarked: false }));
+    page.title ||= v.title || "";
+    page.visits = v.visitCount || 0;
+    page.typed = v.typedCount || 0;
+  }
+  for (const page of index.values()) preparePage(page);
+  return index;
 }
 
 // Read them as soon as the hub is idle, so the first key typed already finds your
@@ -1809,57 +1660,100 @@ function warmUp(url) {
 function findPages(text, { builtIns = false } = {}) {
   const api = globalThis.chrome;
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  // A set list of pages in place of yours (dev-record.js, for screen recordings):
+  // [{ url, title, visitCount }].
+  if (globalThis.hubPages) {
+    const ranked = Promise.resolve(rankPages(words, new Map(), globalThis.hubPages, [], [], builtIns));
+    return { quick: ranked, full: ranked };
+  }
   const local = Promise.all([
     recentHistory(api),
     // Sites open in other tabs count as visited (their address and title are readable
     // with the extension's site access).
-    HUB_DEMO ? [] : api?.tabs?.query?.({}).catch(() => []) ?? [],
+    openTabList(api),
     HUB_DEMO?.pages ?? api?.bookmarks?.search?.(text).catch(() => []) ?? [],
   ]);
   const deep = api?.history?.search?.({ text, startTime: 0, maxResults: 80 }).catch(() => []) ?? Promise.resolve([]);
-  const quick = local.then(([recent, tabs, marks]) => rankPages(words, recent, tabs, marks, builtIns));
+  const quick = local.then(([recent, tabs, marks]) => rankPages(words, recent, [], tabs, marks, builtIns));
   const full = Promise.all([local, deep]).then(([[recent, tabs, marks], found]) =>
-    rankPages(words, [...found, ...recent], tabs, marks, builtIns),
+    rankPages(words, recent, found, tabs, marks, builtIns),
   );
   return { quick, full };
 }
 
-function rankPages(words, visits, tabs, marks, builtIns) {
-  const pages = new Map();
-  const add = (url, title, extra) => {
-    if (!url || (!/^https?:/i.test(url) && !builtIn(url))) return;
-    const page = pages.get(url) || { url, title: "", visits: 0, typed: 0, bookmarked: false };
+// `recent`: the prepared recently visited pages (pageIndex); `found`: Chrome's text
+// search of history. A page met in several places is one row: its title is the first
+// one given (found, recent, tabs, bookmarks, in that order), its visit counts the
+// recent pages' (else found's), and it's marked open or bookmarked from those.
+function rankPages(words, recent, found, tabs, marks, builtIns) {
+  // Pages that something other than the recent ones adds to: their own records, so the
+  // prepared ones stay as read. In the order they were first met, found first.
+  const extra = new Map();
+  const blank = (url) => ({ url, title: "", visits: 0, typed: 0, bookmarked: false });
+  for (const v of found) {
+    if (!suggestable(v.url)) continue;
+    let page = extra.get(v.url);
+    if (!page) extra.set(v.url, (page = blank(v.url)));
+    page.title ||= v.title || "";
+    page.visits = v.visitCount || 0;
+    page.typed = v.typedCount || 0;
+    page.found = true;
+  }
+  for (const page of extra.values()) {
+    const known = recent.get(page.url);
+    if (!known) continue;
+    page.title ||= known.title;
+    page.visits = known.visits;
+    page.typed = known.typed;
+  }
+  const touch = (url, title, flag) => {
+    if (!suggestable(url)) return;
+    let page = extra.get(url);
+    if (!page) {
+      const known = recent.get(url);
+      page = blank(url);
+      if (known) Object.assign(page, { title: known.title, visits: known.visits, typed: known.typed });
+      extra.set(url, page);
+    }
     page.title ||= title || "";
-    Object.assign(page, extra);
-    pages.set(url, page);
+    page[flag] = true;
   };
-  for (const v of visits) add(v.url, v.title, { visits: v.visitCount || 0, typed: v.typedCount || 0 });
-  for (const t of tabs) add(t.url, t.title, { open: true });
-  for (const b of marks) add(b.url, b.title, { bookmarked: true });
+  for (const t of tabs) touch(t.url, t.title, "open");
+  for (const b of marks) touch(b.url, b.title, "bookmarked");
   // Built-in panels match on their name: "clo" finds the clock, above any site.
   if (builtIns) {
     for (const b of BUILT_INS) {
       if (words.every((w) => b.words.split(" ").some((name) => name.startsWith(w)))) {
-        add(b.url, b.title, { builtIn: true });
+        touch(b.url, b.title, "builtIn");
       }
     }
   }
+  for (const page of extra.values()) preparePage(page);
 
   const first = words[0];
-  return [...pages.values()]
-    .filter((p) => p.builtIn || words.every((w) => `${p.url} ${p.title}`.toLowerCase().includes(w)))
-    .map((p) => {
-      if (p.builtIn) return { ...p, score: 100 };
-      const host = new URL(p.url).hostname.replace(/^www\./, "");
-      let score = host.startsWith(first) ? 4 : host.includes(first) ? 2 : 0;
-      if (p.title.toLowerCase().includes(first)) score += 1.5;
-      score += Math.log2(1 + p.visits) * 0.6 + Math.min(p.typed, 10) * 0.4;
-      if (p.bookmarked) score += 2;
-      if (p.open) score += 1.5;
-      score -= p.url.length / 200; // home pages before deep links
-      return { ...p, score };
-    })
-    .sort((a, b) => b.score - a.score);
+  const ranked = [];
+  const consider = (p) => {
+    if (p.builtIn) return ranked.push({ url: p.url, title: p.title, score: 100 });
+    const hay = p.hay;
+    for (const w of words) if (!hay.includes(w)) return;
+    p.host ??= new URL(p.url).hostname.replace(/^www\./, "");
+    let score = p.host.startsWith(first) ? 4 : p.host.includes(first) ? 2 : 0;
+    if (p.lowTitle.includes(first)) score += 1.5;
+    score += Math.log2(1 + p.visits) * 0.6 + Math.min(p.typed, 10) * 0.4;
+    if (p.bookmarked) score += 2;
+    if (p.open) score += 1.5;
+    score -= p.url.length / 200; // home pages before deep links
+    ranked.push({ url: p.url, title: p.title, score });
+  };
+  // In the order the pages were first met (equal scores keep it): found, recent, the rest.
+  for (const page of extra.values()) if (page.found) consider(page);
+  for (const [url, known] of recent) {
+    const page = extra.get(url);
+    if (!page) consider(known);
+    else if (!page.found) consider(page);
+  }
+  for (const page of extra.values()) if (!page.found && !recent.has(page.url)) consider(page);
+  return ranked.sort((a, b) => b.score - a.score);
 }
 
 // Suggestions for `input`, shown in `list`. `typed(text)` gives the row for the text
@@ -2267,5 +2161,4 @@ globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
   render();
   announce("ready");
   goInput.focus({ preventScroll: true }); // so typing right after ⌘T lands in the field
-  probeSnapshot();
 })();
