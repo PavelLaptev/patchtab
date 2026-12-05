@@ -5,7 +5,7 @@
 // embed most real sites.
 
 (() => {
-  const CHROME_STORE_URL = "https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl";
+  const CHROME_STORE_URL = "https://chromewebstore.google.com/detail/patchtab/glcdbalkeghepeofoncficepclopbdgl";
   const page = (name) => new URL(`site/pages/${name}.html`, document.baseURI).href;
 
   // A picture of a panel's page, for the bending sheet: our pages are same-origin
@@ -39,7 +39,7 @@
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       return canvas;
     } catch (err) {
-      console.info("Peeli demo: no picture of this panel", err);
+      console.info("Patchtab demo: no picture of this panel", err);
       return null;
     }
   }

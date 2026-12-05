@@ -1,19 +1,67 @@
 <!doctype html>
-<!-- The website's front door (GitHub Pages serves the repository root): it opens
-     the live demo in site/. Not part of the extension (scripts/package.sh leaves it out). -->
+<!-- The website's front door (GitHub Pages serves the repository root). The live
+     demo lives in site/. Not part of the extension (scripts/package.sh leaves it out). -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Peeli: your favourite sites, side by side</title>
+  <title>Patchtab: your favourite sites, side by side</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Peeli turns your new tab into panels of the sites you use, side by side. Try it right here.">
-  <link rel="icon" type="image/svg+xml" href="icons/peeli/icon.svg">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/peeli/icon-32.png">
-  <link rel="canonical" href="site/">
-  <meta http-equiv="refresh" content="0; url=site/">
-  <script>location.replace("site/" + location.search + location.hash);</script>
+  <meta name="description" content="Patchtab turns your new tab into live panels of the sites you use every day. Peel one off and stick it anywhere. Free, no account, nothing leaves your computer.">
+  <meta name="theme-color" content="#1A1C1B">
+  <link rel="icon" type="image/svg+xml" href="icons/patchtab/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/patchtab/favicon-32.png">
+  <link rel="preload" href="landing/fonts/karrik-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="landing/landing.css">
+  <script src="landing/metal-logo.js" defer></script>
 </head>
-<body style="background:#141414;color:#fff;font:15px system-ui,sans-serif">
-  <p><a href="site/" style="color:#d7ff3a">Open the Peeli demo</a></p>
+<body>
+  <div class="page">
+    <header class="nav">
+      <nav class="nav-links" aria-label="Main">
+        <a href="https://github.com/PavelLaptev/patchtab#readme">Features</a>
+        <a href="site/">How it works</a>
+        <a href="https://github.com/PavelLaptev/patchtab/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/PavelLaptev/patchtab">GitHub</a>
+      </nav>
+      <a class="button button-primary button-nav" href="https://chromewebstore.google.com/detail/patchtab/glcdbalkeghepeofoncficepclopbdgl">Add to Chrome</a>
+    </header>
+
+    <main class="hero">
+      <h1 class="wordmark">
+        <span class="wordmark-text">Patchtab</span>
+        <span class="logo" aria-hidden="true">
+          <img class="logo-fallback" src="icons/patchtab/icon.svg" width="52" height="52" alt="">
+          <canvas class="logo-metal"></canvas>
+        </span>
+      </h1>
+      <p class="headline">Your favourite sites, <em>side by side.</em></p>
+      <p class="subline">Your new tab becomes live panels of the sites you use every day. Peel one off and stick it anywhere.</p>
+      <div class="ctas">
+        <a class="button button-primary" href="https://chromewebstore.google.com/detail/patchtab/glcdbalkeghepeofoncficepclopbdgl">Add to Chrome — it's free</a>
+      </div>
+      <p class="note">Free · No account · Nothing leaves your computer</p>
+
+      <div class="window-frame">
+        <!-- The hub at work, recorded with dev-record.js (a seamless 41 s loop). The
+             video includes the recording's dark margin, the page's own colour, so a
+             panel held past the hub's edge still shows. -->
+        <a class="window" href="https://chromewebstore.google.com/detail/patchtab/glcdbalkeghepeofoncficepclopbdgl" aria-label="Add Patchtab to Chrome">
+          <video class="window-video" autoplay muted loop playsinline preload="auto"
+                 poster="landing/video/hub-loop-poster.webp" aria-hidden="true">
+            <source src="landing/video/hub-loop.webm" type='video/webm; codecs="av01.0.12M.08"'>
+            <source src="landing/video/hub-loop.mp4" type="video/mp4">
+          </video>
+          <script>
+            // With reduced motion, the poster (its first frame) stands still.
+            if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              const video = document.currentScript.previousElementSibling;
+              video.removeAttribute("autoplay");
+              video.pause();
+            }
+          </script>
+        </a>
+      </div>
+    </main>
+  </div>
 </body>
 </html>

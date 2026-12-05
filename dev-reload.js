@@ -13,7 +13,7 @@
   const self = await chrome.management.getSelf();
   if (self.installType !== "development") return;
 
-  const PAGE = ["newtab.html", "newtab.js", "mesh.js", "redirect.js", "settings.js", "settings.css", "dev-reload.js", "widgets/clock.html", "widgets/clock.js"];
+  const PAGE = ["newtab.html", "newtab.js", "mesh.js", "redirect.js", "settings.js", "settings.css", "dev-reload.js", "dev-record.js", "widgets/clock.html", "widgets/clock.js"];
   const STYLES = ["newtab.css"];
   const EXTENSION = ["manifest.json", "background.js", "frame.js"];
   const FILES = [...PAGE, ...STYLES, ...EXTENSION];
@@ -31,7 +31,9 @@
 
   setInterval(async () => {
     // Only the tab you're looking at reacts; background tabs catch up when shown.
-    if (document.hidden || busy) return;
+    // Paused in recording mode (dev-record.js), so a take never stutters on the
+    // file reads or reloads halfway; changes are picked up once it's turned off.
+    if (document.hidden || busy || document.documentElement.classList.contains("recording")) return;
     busy = true;
     try {
       const now = await snapshot();

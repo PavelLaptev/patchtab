@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Builds the zip to upload to the Chrome Web Store: dist/peeli-<version>.zip.
+# Builds the zip to upload to the Chrome Web Store: dist/patchtab-<version>.zip.
 # Only the extension's own files go in; the website (site/), the README and the
-# dev hot reload (dev-reload.js, and its script tag in newtab.html) stay out.
+# dev tools (dev-reload.js, dev-record.js, and their script tags in newtab.html)
+# stay out.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version=$(python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')
 build=dist/build
-zip="dist/peeli-$version.zip"
+zip="dist/patchtab-$version.zip"
 
 rm -rf "$build" "$zip"
 mkdir -p "$build"
@@ -16,8 +17,8 @@ cp -R manifest.json background.js frame.js redirect.js \
   settings.js settings.css options.html options.css options.js \
   icons widgets "$build/"
 
-# No hot reload in the store build.
-perl -i -ne 'print unless /dev-reload\.js/' "$build/newtab.html"
+# No hot reload or recording mode in the store build.
+perl -i -ne 'print unless /dev-(reload|record)\.js/' "$build/newtab.html"
 find "$build" -name .DS_Store -delete
 
 (cd "$build" && zip -qrX "../$(basename "$zip")" .)

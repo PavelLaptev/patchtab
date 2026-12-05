@@ -160,11 +160,34 @@ const Mesh = (() => {
   let vanishFrame = 0;
   const VANISH_TIME = 0.18; // seconds for the picture to dissolve into the page colour
 
+  // Between drags the layer is out of sight, but a window-sized canvas and the last
+  // picture would still hold on to their (GPU) memory: tens of MB, kept for as long as
+  // the tab stays open. Once the sheet has gone (its fade included), both shrink to a
+  // pixel; begin() sizes them again for the next sheet.
+  const RELEASE_AFTER = 400; // ms after end(), past the CSS fade (#mesh-layer.fading)
+  let releaseTimer = 0;
+
+  function release() {
+    releaseTimer = 0;
+    if (!gl || canvas.classList.contains("show")) return;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    canvas.width = 1;
+    canvas.height = 1;
+  }
+
+  function releaseSoon() {
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(release, RELEASE_AFTER);
+  }
+
   function setup(container) {
     canvas = document.createElement("canvas");
     canvas.id = "mesh-layer";
     container.append(canvas);
-    gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: true });
+    // No depth buffer: the sheet is one layer and never depth-tested, so it would only
+    // take up memory.
+    gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: true, depth: false });
     if (!gl) return false;
 
     const compile = (type, src) => {
@@ -385,18 +408,14 @@ const Mesh = (() => {
   }
 
   // Height of a part of the sheet (d from the grab point) fluttering as it lands:
-  // nothing until the press reaches it, then smaller and smaller hops.
-  function flutter(d, reach, u, v) {
+  // nothing until the press reaches it, then smaller and smaller hops. `border`: how
+  // much of an edge that part is (EDGENESS below).
+  function flutter(d, reach, border) {
     const width = reach * 0.35 + 40;
     const reached = Math.min(1, (d + width) / (reach + width)); // share of the front's run
     // When the press reaches it (inverse of easeOut), pulled closer together so the
     // edges hop more or less as one instead of rippling.
     const arrival = (1 - Math.cbrt(1 - reached)) * STICK_TIME * 0.7;
-    // Only the edges (the middle is held down), about the same all the way round.
-    // Distance from the middle as a rounded square (a 4-norm): a plain max() would
-    // have a sharp ridge along the diagonals, which shows as a crease in the shading.
-    const ring = Math.hypot((u - 0.5) ** 2, (v - 0.5) ** 2) ** 0.5;
-    const border = smoothstep(0.12, 0.52, ring);
     const edge = border * (0.75 + 0.25 * (d / reach));
     return FLUTTER * bounce * edge * hop(phaseTime - arrival);
   }
@@ -422,6 +441,32 @@ const Mesh = (() => {
   const lagX = new Float32Array(BONES * BONES);
   const lagY = new Float32Array(BONES * BONES);
 
+  // The grid never changes, so what each vertex needs from it is worked out once
+  // instead of every frame. Columns and rows alike (the grid is square): grid line n
+  // follows the four bones SPAN[n * 4 ..] along that axis, with Catmull-Rom WEIGHT[..].
+  const SPAN = new Int32Array((SEGMENTS + 1) * 4);
+  const WEIGHT = new Float64Array((SEGMENTS + 1) * 4);
+  for (let n = 0; n <= SEGMENTS; n++) {
+    const f = (n / SEGMENTS) * (BONES - 1);
+    const n1 = Math.min(BONES - 2, Math.floor(f));
+    const w = cubicWeights(f - n1);
+    for (let a = 0; a < 4; a++) {
+      SPAN[n * 4 + a] = Math.min(BONES - 1, Math.max(0, n1 - 1 + a));
+      WEIGHT[n * 4 + a] = w[a];
+    }
+  }
+  // How much each vertex is an edge, for the landing's flutter: only the edges hop (the
+  // middle is held down), about the same all the way round. Distance from the middle
+  // as a rounded square (a 4-norm): a plain max() would have a sharp ridge along the
+  // diagonals, which shows as a crease in the shading.
+  const EDGENESS = new Float64Array(COUNT);
+  for (let j = 0; j <= SEGMENTS; j++) {
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const ring = Math.hypot((i / SEGMENTS - 0.5) ** 2, (j / SEGMENTS - 0.5) ** 2) ** 0.5;
+      EDGENESS[j * (SEGMENTS + 1) + i] = smoothstep(0.12, 0.52, ring);
+    }
+  }
+
   // Where to grow a sheet from so that, grown by up to `g`, it stays in the window:
   // its own point `c` normally; near the window's edge, moved toward that edge so the
   // sheet grows away from it instead of past it.
@@ -439,12 +484,10 @@ const Mesh = (() => {
   }
 
   function buildVertices(pose) {
-    const last = BONES - 1;
     for (let n = 0; n < bones.length; n++) {
       lagX[n] = bones[n].x - bones[n].tx;
       lagY[n] = bones[n].y - bones[n].ty;
     }
-    const at = (i, j) => Math.min(last, Math.max(0, j)) * BONES + Math.min(last, Math.max(0, i));
     const page = anchor || pose; // distances for the peel/stick front, in page pixels
     const landing = phase === "stick";
     // The most each kind of rise can grow the sheet, and where to grow it from.
@@ -469,35 +512,46 @@ const Mesh = (() => {
         Math.hypot((u - page.gx) * page.w, (v - page.gy) * page.h)),
     );
 
+    // This runs for every vertex every frame, so it's kept lean: the rotations are
+    // worked out once here, the grid's weights come from tables (SPAN, WEIGHT, EDGENESS),
+    // nothing is allocated per vertex, and lengths use sqrt (Math.hypot is far slower).
+    const N = SEGMENTS + 1;
+    const pc = Math.cos(pose.angle);
+    const ps = Math.sin(pose.angle);
+    const ac = anchor ? Math.cos(anchor.angle) : 1;
+    const as = anchor ? Math.sin(anchor.angle) : 0;
     for (let j = 0; j <= SEGMENTS; j++) {
       const v = j / SEGMENTS;
-      const fy = v * last;
-      const j1 = Math.min(last - 1, Math.floor(fy));
-      const wy = cubicWeights(fy - j1);
       for (let i = 0; i <= SEGMENTS; i++) {
         const u = i / SEGMENTS;
-        const fx = u * last;
-        const i1 = Math.min(last - 1, Math.floor(fx));
-        const wx = cubicWeights(fx - i1);
         let ox = 0;
         let oy = 0;
         for (let b = 0; b < 4; b++) {
+          const wy = WEIGHT[j * 4 + b];
+          const row = SPAN[j * 4 + b] * BONES;
           for (let a = 0; a < 4; a++) {
-            const w = wx[a] * wy[b];
-            const n = at(i1 - 1 + a, j1 - 1 + b);
+            const w = WEIGHT[i * 4 + a] * wy;
+            const n = row + SPAN[i * 4 + a];
             ox += lagX[n] * w;
             oy += lagY[n] * w;
           }
         }
-        let [x, y] = rigid(pose, u, v);
-        x += ox;
-        y += oy;
+        // Where a rigid sheet would have it (rigid()), then the bones' bend.
+        const rx = (u - pose.gx) * pose.w;
+        const ry = (v - pose.gy) * pose.h;
+        let x = pose.px + rx * pc - ry * ps + ox;
+        let y = pose.py + rx * ps + ry * pc + oy;
 
         // Parts still stuck to the page stay where the page has them.
-        const d = Math.hypot((u - page.gx) * page.w, (v - page.gy) * page.h);
+        const du = (u - page.gx) * page.w;
+        const dv = (v - page.gy) * page.h;
+        const d = Math.sqrt(du * du + dv * dv);
         const lift = liftAt(d, reach);
         if (anchor && lift < 1) {
-          const [ax, ay] = rigid(anchor, u, v);
+          const qx = (u - anchor.gx) * anchor.w;
+          const qy = (v - anchor.gy) * anchor.h;
+          const ax = anchor.px + qx * ac - qy * as;
+          const ay = anchor.py + qx * as + qy * ac;
           x = ax + (x - ax) * lift;
           y = ay + (y - ay) * lift;
         }
@@ -505,20 +559,20 @@ const Mesh = (() => {
         // Raised parts (lifted, or curling up where they trail) look bigger, seen from
         // above the cursor. The curl eases into its limit (tanh) instead of hitting it,
         // which would leave a hard crease in the shading where it tops out.
-        const curl = MAX_CURL * Math.tanh((Math.hypot(ox, oy) * CURL) / MAX_CURL);
+        const curl = MAX_CURL * Math.tanh((Math.sqrt(ox * ox + oy * oy) * CURL) / MAX_CURL);
         const raised = lift * (LIFT + curl);
         const grow = PERSPECTIVE / (PERSPECTIVE - raised);
         x = liftCenter[0] + (x - liftCenter[0]) * grow;
         y = liftCenter[1] + (y - liftCenter[1]) * grow;
         // Fluttering edges are seen from above the panel's middle, so no edge swings
         // further out than another.
-        const hopping = middle ? flutter(d, reach, u, v) : 0;
+        const k = j * N + i;
+        const hopping = middle ? flutter(d, reach, EDGENESS[k]) : 0;
         if (hopping) {
           const g = PERSPECTIVE / (PERSPECTIVE - hopping);
           x = middle[0] + (x - middle[0]) * g;
           y = middle[1] + (y - middle[1]) * g;
         }
-        const k = j * (SEGMENTS + 1) + i;
         positions[k * 2] = x;
         positions[k * 2 + 1] = y;
         heights[k] = raised + hopping;
@@ -528,18 +582,18 @@ const Mesh = (() => {
     // Light each vertex by the slope of the sheet there (flat = 1).
     const dx = Math.max(1, (2 * pose.w) / SEGMENTS);
     const dy = Math.max(1, (2 * pose.h) / SEGMENTS);
-    const c = Math.cos(pose.angle);
-    const s = Math.sin(pose.angle);
-    const h = (i, j) => heights[Math.min(SEGMENTS, Math.max(0, j)) * (SEGMENTS + 1) + Math.min(SEGMENTS, Math.max(0, i))];
     for (let j = 0; j <= SEGMENTS; j++) {
+      const row = j * N;
+      const up = Math.max(0, j - 1) * N;
+      const down = Math.min(SEGMENTS, j + 1) * N;
       for (let i = 0; i <= SEGMENTS; i++) {
-        const su = ((h(i + 1, j) - h(i - 1, j)) / dx) * 1.3;
-        const sv = ((h(i, j + 1) - h(i, j - 1)) / dy) * 1.3;
-        const gx = su * c - sv * s; // slope in screen axes
-        const gy = su * s + sv * c;
-        const len = Math.hypot(gx, gy, 1);
+        const su = ((heights[row + Math.min(SEGMENTS, i + 1)] - heights[row + Math.max(0, i - 1)]) / dx) * 1.3;
+        const sv = ((heights[down + i] - heights[up + i]) / dy) * 1.3;
+        const gx = su * pc - sv * ps; // slope in screen axes
+        const gy = su * ps + sv * pc;
+        const len = Math.sqrt(gx * gx + gy * gy + 1);
         const light = (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / len / LIGHT[2];
-        lights[j * (SEGMENTS + 1) + i] = softLimit(light, 0.76, 1.18);
+        lights[row + i] = softLimit(light, 0.76, 1.18);
       }
     }
     // Soften it a little more, so light and shade blend like on paper, without lines
@@ -557,13 +611,18 @@ const Mesh = (() => {
   // One 1-2-1 blur pass over the grid, across and then down.
   function smooth(values) {
     const n = SEGMENTS + 1;
-    const at = (src, i, j) => src[Math.min(SEGMENTS, Math.max(0, j)) * n + Math.min(SEGMENTS, Math.max(0, i))];
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++)
-        blurred[j * n + i] = (at(values, i - 1, j) + 2 * at(values, i, j) + at(values, i + 1, j)) / 4;
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++)
-        values[j * n + i] = (at(blurred, i, j - 1) + 2 * at(blurred, i, j) + at(blurred, i, j + 1)) / 4;
+    for (let j = 0; j < n; j++) {
+      const row = j * n;
+      for (let i = 0; i < n; i++) {
+        blurred[row + i] = (values[row + Math.max(0, i - 1)] + 2 * values[row + i] + values[row + Math.min(SEGMENTS, i + 1)]) / 4;
+      }
+    }
+    for (let j = 0; j < n; j++) {
+      const row = j * n;
+      const up = Math.max(0, j - 1) * n;
+      const down = Math.min(SEGMENTS, j + 1) * n;
+      for (let i = 0; i < n; i++) values[row + i] = (blurred[up + i] + 2 * blurred[row + i] + blurred[down + i]) / 4;
+    }
   }
 
   return {
@@ -580,10 +639,11 @@ const Mesh = (() => {
       tempo = speed;
       bounce = hops;
       shadow = shade;
+      clearTimeout(releaseTimer);
       try {
         if (!canvas && !setup(container)) return false;
       } catch (err) {
-        console.warn("Peeli: mesh unavailable", err);
+        console.warn("Patchtab: mesh unavailable", err);
         return false;
       }
       const box = container.getBoundingClientRect();
@@ -703,6 +763,7 @@ const Mesh = (() => {
       const pose = lastPose;
       if (!reshaped || !pose || !gl || matchMedia("(prefers-reduced-motion: reduce)").matches) {
         canvas.classList.remove("show");
+        releaseSoon();
         return;
       }
       // It's lying flat now: no outline and no shadow around it while it vanishes,
@@ -721,6 +782,7 @@ const Mesh = (() => {
           vanishFrame = 0;
           canvas.classList.add("fading"); // the plain colour fades into the live panel
           canvas.classList.remove("show");
+          releaseSoon();
         }
       };
       vanishFrame = requestAnimationFrame(step);

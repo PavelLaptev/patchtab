@@ -14,8 +14,11 @@ globalThis.hubRedirecting = false;
   try {
     fancy = localStorage.getItem("split-newtab-peel") !== "false";
   } catch {}
-  if (fancy && globalThis.chrome?.runtime?.id && !new URLSearchParams(location.search).has("hub")) {
+  const params = new URLSearchParams(location.search);
+  if (fancy && globalThis.chrome?.runtime?.id && !params.has("hub")) {
     globalThis.hubRedirecting = true;
-    location.replace(`${location.pathname}?hub${location.hash}`);
+    // Keeps anything else in the address (such as ?record for dev-record.js).
+    const rest = params.toString().replace(/=(?=&|$)/g, "");
+    location.replace(`${location.pathname}?hub${rest ? `&${rest}` : ""}${location.hash}`);
   }
 })();
