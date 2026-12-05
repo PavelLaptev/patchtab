@@ -5,7 +5,7 @@
 // embed most real sites.
 
 (() => {
-  const CHROME_STORE_URL = "https://chromewebstore.google.com/detail/peeli/glcdbalkeghepeofoncficepclopbdgl";
+  const CHROME_STORE_URL = "https://chromewebstore.google.com/detail/patchtab/glcdbalkeghepeofoncficepclopbdgl";
   const page = (name) => new URL(`site/pages/${name}.html`, document.baseURI).href;
 
   // A picture of a panel's page, for the bending sheet: our pages are same-origin

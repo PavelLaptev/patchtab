@@ -4,7 +4,7 @@ What to paste into the [Chrome Web Store Developer Dashboard](https://chrome.goo
 
 ## Package
 
-- **File:** `dist/patchtab-1.1.0.zip`
+- **File:** `dist/patchtab-1.1.1.zip`
 - **Version:** from `manifest.json` (bump it for every new upload)
 
 ## Store listing
@@ -39,8 +39,8 @@ Some sites don't allow being shown inside another page, and a few sign-in pages 
 - Source: the "Store slides" page in the Figma file
 
 **Links:**
-- Homepage: https://github.com/PavelLaptev/peeli (once public) or the website
-- Support: https://github.com/PavelLaptev/peeli/issues
+- Homepage: https://github.com/PavelLaptev/patchtab (once public) or the website
+- Support: https://github.com/PavelLaptev/patchtab/issues
 
 ## Privacy practices
 
@@ -64,7 +64,7 @@ Patchtab replaces the new tab page with the user's chosen websites shown side by
 **Data usage** (what the form calls collecting):
 Patchtab doesn't send any user data off the computer. It reads web history (history, bookmarks, open tabs' addresses and titles) on the device to show suggestions. If you're unsure, tick **Web history** and explain it's only read locally for suggestions; then certify all three statements (not sold, not used for unrelated purposes, not used for creditworthiness).
 
-**Privacy policy URL:** a public address for `PRIVACY.md`, for example https://github.com/PavelLaptev/peeli/blob/main/PRIVACY.md once the repo is public and merged, or a page on the website.
+**Privacy policy URL:** a public address for `PRIVACY.md`, for example https://github.com/PavelLaptev/patchtab/blob/main/PRIVACY.md once the repo is public and merged, or a page on the website.
 
 ## After it's approved
 

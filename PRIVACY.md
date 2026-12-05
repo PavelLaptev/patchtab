@@ -27,4 +27,4 @@ Patchtab is a new tab page: it shows websites you choose side by side in panels.
 
 ## Changes and questions
 
-If this policy changes, the new version will be published here with a new date. Questions: open an issue at https://github.com/PavelLaptev/peeli/issues.
+If this policy changes, the new version will be published here with a new date. Questions: open an issue at https://github.com/PavelLaptev/patchtab/issues.
