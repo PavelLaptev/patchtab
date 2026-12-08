@@ -4,7 +4,7 @@ What to paste into the [Chrome Web Store Developer Dashboard](https://chrome.goo
 
 ## Package
 
-- **File:** `dist/patchtab-1.1.1.zip`
+- **File:** `dist/patchtab-1.1.2.zip`
 - **Version:** from `manifest.json` (bump it for every new upload)
 
 ## Store listing
@@ -54,11 +54,12 @@ Patchtab replaces the new tab page with the user's chosen websites shown side by
 | --- | --- |
 | `storage` | Saves the user's panel layout (the address of the site in each panel) and their settings on their computer. |
 | `declarativeNetRequest` | Many sites send `X-Frame-Options` or a `Content-Security-Policy` `frame-ancestors` header, which stops them loading in a panel. Patchtab removes those two response headers only for sub-frames inside tabs that are currently showing the Patchtab new tab (a session rule limited to those tab IDs, removed as soon as the tab goes elsewhere or closes). Normal browsing keeps the headers. |
+| `cookies` | Some sites (Pinterest, for example) protect saving with a CSRF token cookie set as `SameSite=Lax`, which Chrome holds back from a site shown inside a panel, so every save fails. When a site loads in a Patchtab panel, Patchtab copies only that site's token cookies (names containing `csrf` or `xsrf`) into a partitioned copy that only frames inside the Patchtab new tab can see. The original cookie isn't changed, and no cookie is read for any other purpose, stored by Patchtab or sent anywhere. |
 | `search` | Words typed into Patchtab's search field are searched with the user's default search engine through `chrome.search.query`, as in the address bar. |
 | `history` | While the user types, Patchtab suggests matching sites they've visited, like the address bar. Read locally, only while typing; never stored by Patchtab or sent anywhere. Can be turned off in Settings. |
 | `bookmarks` | The same suggestions include matching bookmarks. Read locally, never sent. |
 | `favicon` | Shows each suggested site's icon from Chrome's own favicon cache. |
-| Host permission `<all_urls>` | The sites in panels can be any site the user picks, so: the header rule above needs host access to them; the content script `frame.js` hides scrollbars inside panels (it exits at once in any page that isn't inside a Patchtab panel); `chrome.tabs.captureVisibleTab` takes a picture of Patchtab's own new tab page for the drag animation (`activeTab` can't be used on the new tab page); and open tabs' titles and addresses are read for suggestions. |
+| Host permission `<all_urls>` | The sites in panels can be any site the user picks, so: the header rule above needs host access to them; the content script `frame.js` hides scrollbars inside panels and asks for the site's token cookie to be shared with the panel (it exits at once in any page that isn't inside a Patchtab panel); `chrome.tabs.captureVisibleTab` takes a picture of Patchtab's own new tab page for the drag animation (`activeTab` can't be used on the new tab page); and open tabs' titles and addresses are read for suggestions. |
 
 **Remote code:** No. All code is in the package.
 
