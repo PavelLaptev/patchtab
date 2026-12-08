@@ -52,10 +52,56 @@ const addTab = (id) => updateTabs((tabs) => (tabs.includes(id) ? null : [...tabs
 const removeTab = (id) =>
   updateTabs((tabs) => (tabs.includes(id) ? tabs.filter((t) => t !== id) : null));
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+// Sites like Pinterest use a "double-submit" CSRF token: a SameSite=Lax cookie
+// (e.g. csrftoken) that their JS copies into a request header. Inside a panel
+// the site is cross-site to the hub, so Chrome withholds Lax cookies: the login
+// cookie (SameSite=None) still arrives, but the token doesn't, and every save
+// fails with 403. Fix: copy the site's token cookie into a cookie partitioned
+// to the hub page. Only frames inside Patchtab can see that copy, so the real
+// cookie and normal browsing stay untouched.
+const TOKEN_COOKIE = /csrf|xsrf/i;
+
+async function shareTokenCookies(sender) {
+  const url = sender.url;
+  if (!url?.startsWith("https://") || !sender.frameId) return;
+  if (!(await getTabs()).includes(sender.tab?.id)) return; // only panels of a hub tab
+
+  // Panels live under the hub page, so their cookie partition is the extension's
+  // own origin. (chrome.cookies.getPartitionKey reports the frame's own site for
+  // frames inside extension pages, which the panel then can't read.)
+  const partitionKey = { topLevelSite: new URL(EXTENSION_ORIGIN).origin };
+  const cookies = await chrome.cookies.getAll({ url });
+  const tokens = cookies.filter(
+    (c) => TOKEN_COOKIE.test(c.name) && c.sameSite !== "no_restriction" && !c.partitionKey,
+  );
+  await Promise.all(
+    tokens.map((c) =>
+      chrome.cookies.set({
+        url,
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        domain: c.hostOnly ? undefined : c.domain,
+        expirationDate: c.expirationDate,
+        httpOnly: c.httpOnly,
+        secure: true,
+        sameSite: "no_restriction",
+        partitionKey,
+      }),
+    ),
+  );
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "allow-tab" && Number.isInteger(msg.tabId)) {
     addTab(msg.tabId).then(() => sendResponse(true));
     return true; // keep the channel open for the async response
+  }
+  if (msg?.type === "share-token-cookies") {
+    shareTokenCookies(sender)
+      .catch((err) => console.error("Patchtab:", err))
+      .finally(() => sendResponse(true));
+    return true;
   }
 });
 
