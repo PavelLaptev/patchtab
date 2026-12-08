@@ -1,3 +1,6 @@
 .DS_Store
 .claude/
 dist/
+
+# The X video is made locally from landing/video/hub-loop.mp4 and posted by hand.
+store/patchtab-twitter.mp4
