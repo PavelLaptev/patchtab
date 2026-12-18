@@ -6,7 +6,7 @@
 // Every second, the visible hub tab re-reads the extension's own files from disk:
 //   - newtab.css changed           -> swap the stylesheet in place (sites stay loaded)
 //   - newtab.html / .js / mesh.js / redirect.js / settings.* -> reload the page
-//   - manifest.json / background.js / frame.js -> reload the whole extension
+//   - manifest.json / background.js / frame.js / panel-sw.js -> reload the whole extension
 
 (async () => {
   if (!globalThis.chrome?.management?.getSelf || globalThis.hubRedirecting) return;
@@ -15,7 +15,7 @@
 
   const PAGE = ["newtab.html", "newtab.js", "mesh.js", "redirect.js", "settings.js", "settings.css", "dev-reload.js", "dev-record.js", "widgets/clock.html", "widgets/clock.js"];
   const STYLES = ["newtab.css"];
-  const EXTENSION = ["manifest.json", "background.js", "frame.js"];
+  const EXTENSION = ["manifest.json", "background.js", "frame.js", "panel-sw.js"];
   const FILES = [...PAGE, ...STYLES, ...EXTENSION];
 
   const read = (file) =>

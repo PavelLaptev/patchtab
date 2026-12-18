@@ -1,6 +1,6 @@
 # Patchtab privacy policy
 
-Last updated: 9 December 2026
+Last updated: 18 December 2026
 
 Patchtab is a new tab page: it shows websites you choose side by side in panels. It has no account, no servers of its own, no analytics and no ads. Nothing it reads about you is sent anywhere, sold or shared.
 
@@ -18,6 +18,7 @@ Patchtab is a new tab page: it shows websites you choose side by side in panels.
 
 - **Sites in panels.** Many sites ask not to be shown inside another page. So that they can appear in a panel, Patchtab removes those instructions (the `X-Frame-Options` and `Content-Security-Policy` headers) only for pages loading inside panels of a tab that's showing Patchtab. Everywhere else, browsing is untouched.
 - **Saving in panels.** Some sites protect saving with a security token cookie that Chrome holds back from a site shown inside another page, so saving would fail in a panel. When a site loads in a panel, Patchtab copies only that site's token cookie (one with "csrf" or "xsrf" in its name) into a copy that only pages inside Patchtab panels can see. The original cookie isn't changed, and the copy is never read for anything else, stored by Patchtab or sent anywhere.
+- **Service workers.** Some sites install a background helper (a service worker) that would keep them from showing in a panel. Inside panels Patchtab doesn't let sites install one. If a panel still loads blank because of one, Patchtab removes that site's service worker, and only that site's; the site installs it again the next time you visit it.
 - **Scrollbars.** Inside panels Patchtab hides scrollbars (scrolling still works). Outside panels its script does nothing.
 
 ## Who else sees what

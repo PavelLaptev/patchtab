@@ -25,8 +25,15 @@
       "js": ["frame.js"],
       "all_frames": true,
       "run_at": "document_start"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["panel-sw.js"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
-  "permissions": ["storage", "cookies", "declarativeNetRequest", "search", "history", "bookmarks", "favicon"],
+  "permissions": ["storage", "cookies", "declarativeNetRequest", "search", "history", "bookmarks", "favicon", "browsingData"],
   "host_permissions": ["<all_urls>"]
 }
