@@ -12,7 +12,7 @@ zip="dist/patchtab-$version.zip"
 
 rm -rf "$build" "$zip"
 mkdir -p "$build"
-cp -R manifest.json background.js frame.js redirect.js \
+cp -R manifest.json background.js frame.js panel-sw.js redirect.js \
   newtab.html newtab.css newtab.js mesh.js \
   settings.js settings.css options.html options.css options.js \
   icons widgets "$build/"

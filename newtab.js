@@ -375,6 +375,7 @@ split.addEventListener("click", (event) => {
     case "reload": {
       const frame = paneEls.get(id).querySelector("iframe");
       frame.src = "about:blank";
+      healTries.delete(leaf.url); // if it's still blocked, try removing its service worker again
       // Re-register first, in case the extension restarted since the page loaded.
       allowFraming().then(() => (frame.src = frameSrc(leaf.url)));
       break;
@@ -2151,6 +2152,57 @@ closeOnBackdrop(settingsDialog);
 globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
   if (area === "local" && STORAGE_KEY in changes && changes[STORAGE_KEY].newValue === undefined) freshPanels();
 });
+
+// ---------- Blocked panels ----------
+// A site whose service worker loads its page ends up blocked in its panel (see
+// panel-sw.js, which keeps new workers out). For panels already stuck like that:
+// each panel's page says when it loaded (frame.js); a panel that finishes loading
+// without having said so since its address was set was blocked, so the background
+// worker removes the site's service worker and the panel loads again. Chrome takes
+// a moment to really let go of the worker after saying it's removed, so each try
+// waits longer than the one before. A few tries per site while this page is open,
+// so a site that's blocked for some other reason doesn't reload forever.
+
+const HEAL_WAITS = [1000, 3000, 6000]; // ms before each reload
+const readyFrames = new WeakSet(); // panels whose site has loaded since their src was set
+const healTries = new Map(); // site address -> tries so far
+
+addEventListener("message", (event) => {
+  if (event.data?.type !== "panel-ready") return;
+  const frame = frameOf(event.source);
+  if (frame) readyFrames.add(frame);
+});
+
+new MutationObserver((records) => {
+  for (const { target } of records) readyFrames.delete(target);
+}).observe(split, { subtree: true, attributeFilter: ["src"] });
+
+function healPanel(frame) {
+  const url = frame.dataset.src;
+  const tries = healTries.get(url) || 0;
+  if (readyFrames.has(frame) || tries >= HEAL_WAITS.length) return;
+  if (frame.getAttribute("src") !== frameSrc(url) || !/^https?:/.test(url)) return; // a built-in panel, or mid-reload
+  healTries.set(url, tries + 1);
+  chrome.runtime
+    .sendMessage({ type: "clear-panel-workers", url })
+    .catch(() => {})
+    .then(() => new Promise((done) => setTimeout(done, HEAL_WAITS[tries])))
+    .then(() => {
+      if (frame.dataset.src === url && frame.isConnected && !readyFrames.has(frame)) frame.src = frameSrc(url);
+    });
+}
+
+if (!HUB_DEMO && globalThis.chrome?.runtime?.id) {
+  split.addEventListener(
+    "load",
+    (event) => {
+      const frame = event.target;
+      if (!(frame instanceof HTMLIFrameElement) || !frame.closest(".pane") || !frame.dataset.src) return;
+      setTimeout(() => healPanel(frame), 300); // room for the page's message to land first
+    },
+    true,
+  );
+}
 
 // ---------- Start ----------
 

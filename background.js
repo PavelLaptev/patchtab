@@ -92,7 +92,39 @@ async function shareTokenCookies(sender) {
   );
 }
 
+// A panel that was blocked because the site's service worker loaded its page
+// (see panel-sw.js, which keeps new ones out): remove that worker so the panel
+// can load through the header rule again. Chrome can't remove only the panel's
+// copy, so the worker the site uses in normal tabs goes too; the site puts it back
+// on the next visit. Only the hub page may ask, and only for web addresses.
+async function clearPanelWorkers(sender, url) {
+  if (!sender.url?.startsWith(EXTENSION_ORIGIN) || sender.frameId !== 0) return;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return;
+  // Sites often move "example.com" to "www.example.com" (or back), and the worker
+  // that blocks the panel belongs to where it ended up. Not for an IP address or a
+  // name without a dot: Chrome refuses the whole call if one origin is invalid.
+  const { host, hostname } = parsed;
+  const hosts = [host];
+  if (hostname.includes(".") && !/^[\d.]+$/.test(hostname) && !hostname.startsWith("[")) {
+    hosts.push(host.startsWith("www.") ? host.slice(4) : `www.${host}`);
+  }
+  const origins = hosts.flatMap((h) => [`https://${h}`, `http://${h}`]);
+  await chrome.browsingData.removeServiceWorkers({ origins });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === "clear-panel-workers" && typeof msg.url === "string") {
+    clearPanelWorkers(sender, msg.url)
+      .catch((err) => console.error("Patchtab:", err))
+      .finally(() => sendResponse(true));
+    return true;
+  }
   if (msg?.type === "allow-tab" && Number.isInteger(msg.tabId)) {
     addTab(msg.tabId).then(() => sendResponse(true));
     return true; // keep the channel open for the async response
