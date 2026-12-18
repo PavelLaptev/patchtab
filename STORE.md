@@ -4,7 +4,7 @@ What to paste into the [Chrome Web Store Developer Dashboard](https://chrome.goo
 
 ## Package
 
-- **File:** `dist/patchtab-1.1.2.zip`
+- **File:** `dist/patchtab-1.1.3.zip`
 - **Version:** from `manifest.json` (bump it for every new upload)
 
 ## Store listing
