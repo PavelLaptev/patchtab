@@ -23,12 +23,12 @@ Most sites refuse to load inside another page (`X-Frame-Options` / CSP `frame-an
 The extension removes those headers **only for frames inside tabs showing the hub**, so normal
 browsing keeps its clickjacking protection.
 
-Sites with a service worker (layers.to, Pinterest) would get around that: the worker loads the
-panel's page itself, Chrome doesn't count its request as the panel's, and the headers stay. So
-`panel-sw.js` stops sites in panels from installing a service worker and removes any they have
-there (only the panel's copy; normal tabs keep theirs). A panel that was already stuck is spotted
-when it loads without its page checking in (`frame.js`); the site's service worker is then removed
-and the panel loads again.
+Sites with a service worker would get around that: the worker loads the panel's page itself,
+Chrome doesn't count its request as the panel's, and the headers stay. So `panel-sw.js` stops
+sites in panels from installing a service worker and removes any they have there (only the panel's
+copy; normal tabs keep theirs). A panel that was already stuck is spotted when it loads without
+its page checking in (`frame.js`); the site's service worker is then removed and the panel loads
+again.
 
 ## Install
 
